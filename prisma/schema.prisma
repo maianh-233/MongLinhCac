@@ -1,0 +1,111 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum StoryStatus {
+  ONGOING
+  COMPLETED
+}
+
+model Story {
+  id          Int         @id @default(autoincrement())
+  title       String
+  slug        String      @unique
+  author      String      @default("")
+  coverUrl    String      @default("")
+  description String      @default("")
+  genres      String[]
+  status      StoryStatus @default(ONGOING)
+  views       Int         @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  chapters    Chapter[]
+  posts       PostSchedule[]
+
+  @@index([updatedAt])
+}
+
+model Chapter {
+  id        Int      @id @default(autoincrement())
+  storyId   Int
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  number    Int
+  title     String   @default("")
+  content   String
+  views     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([storyId, number])
+}
+
+model AffiliateLink {
+  id        Int      @id @default(autoincrement())
+  label     String   @default("")
+  url       String
+  active    Boolean  @default(true)
+  clicks    Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
+/// Thống kê theo ngày (giờ Việt Nam), date dạng "YYYY-MM-DD"
+model DailyStat {
+  date   String @id
+  views  Int    @default(0)
+  clicks Int    @default(0)
+}
+
+/// Cài đặt chung, chỉ có một dòng id = 1
+model Setting {
+  id           Int     @id @default(1)
+  /// Bật/tắt cổng link Shopee
+  gateEnabled  Boolean @default(true)
+  /// Số chương đầu mỗi truyện không cần bấm link
+  freeChapters Int     @default(0)
+  /// Bấm link xong thì chương được mở khóa trong bao nhiêu giờ
+  unlockHours  Int     @default(24)
+}
+
+/// Ghi lại lần đăng nhập sai để chống dò mật khẩu
+model LoginAttempt {
+  id        Int      @id @default(autoincrement())
+  ip        String
+  createdAt DateTime @default(now())
+
+  @@index([ip, createdAt])
+}
+
+enum Platform {
+  FACEBOOK
+  TIKTOK
+}
+
+enum RepeatRule {
+  NONE
+  DAILY
+  WEEKLY
+}
+
+/// Lịch nhắc đăng văn án lên mạng xã hội
+model PostSchedule {
+  id          Int        @id @default(autoincrement())
+  storyId     Int?
+  story       Story?     @relation(fields: [storyId], references: [id], onDelete: SetNull)
+  platform    Platform
+  /// Nội dung văn án sẽ đăng
+  caption     String     @default("")
+  /// Ghi chú: đăng ở trang/nhóm nào...
+  note        String     @default("")
+  scheduledAt DateTime
+  repeat      RepeatRule @default(NONE)
+  /// null = chưa đăng
+  postedAt    DateTime?
+  createdAt   DateTime   @default(now())
+
+  @@index([postedAt, scheduledAt])
+}

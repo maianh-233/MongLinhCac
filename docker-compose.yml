@@ -1,0 +1,17 @@
+# PostgreSQL chạy trên máy để phát triển. Khi deploy thì dùng Neon.
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: monglinhcac-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: monglinhcac
+    ports:
+      - "54329:5432"
+    volumes:
+      - monglinhcac-data:/var/lib/postgresql/data
+
+volumes:
+  monglinhcac-data:
