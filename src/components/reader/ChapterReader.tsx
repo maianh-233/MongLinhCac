@@ -429,9 +429,10 @@ function ReaderSettings(props: { prefs: ReaderPrefs; onChange: (p: Partial<Reade
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="w-20 shrink-0 opacity-70">{label}</span>
-      {children}
+    <div className="flex items-start gap-2">
+      <span className="w-20 shrink-0 pt-1.5 opacity-70">{label}</span>
+      {/* nút nào xuống dòng thì vẫn thẳng hàng với các nút phía trên, không trôi về dưới nhãn */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{children}</div>
     </div>
   );
 }

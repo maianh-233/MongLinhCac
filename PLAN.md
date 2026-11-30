@@ -325,13 +325,14 @@ model ChapterReport {
 
 #### Kiểm tra cuối giai đoạn
 
-- [ ] `npm run lint`, `npm run build` không lỗi
-- [ ] Đăng ký → nhận OTP qua Gmail thật → xác minh → bình luận, chấm sao. Thử nhập OTP sai 5 lần, thử mã hết hạn, thử gửi lại mã
-- [ ] Quên mật khẩu → đổi xong thì máy khác đang đăng nhập bị đăng xuất
-- [ ] Admin khóa tài khoản → người đó không bình luận, chấm sao được nữa và bị đăng xuất
-- [ ] Chấm sao 2 lần → số lượt không tăng, chỉ đổi điểm. Báo lỗi trùng → admin chỉ thấy 1 dòng
-- [ ] `/dang-nhap?tiep=//web-la.com` → về trang chủ, không bị chuyển ra ngoài
-- [ ] Thử trên điện thoại: ngăn kéo mục lục, bảng "Aa", ô nhập OTP, bình luận
+- [x] `npm run lint`, `npm run build` không lỗi
+- [x] Đăng ký → xác minh → bình luận, chấm sao. Thử nhập OTP sai 5 lần, thử mã hết hạn, thử gửi lại mã (đã thử với mã in ra console khi chạy dev)
+- [ ] Nhận OTP qua **Gmail thật**: cần điền `SMTP_USER` / `SMTP_PASS` vào `.env` rồi đăng ký bằng một email thật
+- [x] Quên mật khẩu → đổi xong thì máy khác đang đăng nhập bị đăng xuất
+- [x] Admin khóa tài khoản → người đó không bình luận, chấm sao được nữa và bị đăng xuất
+- [x] Chấm sao 2 lần → số lượt không tăng, chỉ đổi điểm. Báo lỗi trùng → admin chỉ thấy 1 dòng
+- [x] `/dang-nhap?tiep=//web-la.com` → về trang chủ, không bị chuyển ra ngoài
+- [x] Thử trên điện thoại: ngăn kéo mục lục, bảng "Aa", ô nhập OTP, bình luận
 
 ---
 
