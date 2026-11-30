@@ -2,13 +2,28 @@
 import { cookies } from "next/headers";
 import { z } from "zod";
 import type { OtpPurpose } from "@/generated/prisma/client";
+import { nameSchema } from "./auth-input";
 
 const COOKIE = "mlc_otp";
-const Pending = z.object({ email: z.email(), purpose: z.enum(["VERIFY", "RESET"]), next: z.string().max(500) });
+
+/**
+ * Tên + mật khẩu (đã băm bcrypt) người đăng ký vừa nhập. Chỉ được ghi vào tài khoản khi chính
+ * trình duyệt này nhập đúng mã OTP gửi về email, nên người khác đăng ký trùng email (chưa xác minh)
+ * không thể gài mật khẩu của họ vào tài khoản của chủ email.
+ */
+const Registration = z.object({ name: nameSchema, hash: z.string().regex(/^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/) });
+export type PendingRegistration = z.infer<typeof Registration>;
+
+const Pending = z.object({
+  email: z.email(),
+  purpose: z.enum(["VERIFY", "RESET"]),
+  next: z.string().max(500),
+  reg: Registration.optional(),
+});
 export type PendingOtp = z.infer<typeof Pending>;
 
-export async function setPendingOtp(email: string, purpose: OtpPurpose, next = "/") {
-  (await cookies()).set(COOKIE, JSON.stringify({ email, purpose, next }), {
+export async function setPendingOtp(email: string, purpose: OtpPurpose, next = "/", reg?: PendingRegistration) {
+  (await cookies()).set(COOKIE, JSON.stringify({ email, purpose, next, reg }), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",

@@ -6,7 +6,7 @@ import bcrypt from "bcryptjs";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { clientIp } from "@/lib/client-ip";
+import { clientIp, hashIp } from "@/lib/client-ip";
 import { clearAttempts, countAttempts, recordAttempt } from "@/lib/rate-limit";
 import { checkOtp, issueOtp } from "@/lib/otp";
 import { emailSchema, nameSchema, otpSchema, passwordSchema, safeNext } from "@/lib/auth-input";
@@ -17,6 +17,8 @@ export type AuthState = { error?: string; ok?: string; retryAfter?: number } | u
 
 const MAX_LOGIN_FAILS = 5;
 const LOGIN_WINDOW_MIN = 15;
+/** Sai mật khẩu của cùng một email (từ mọi IP) quá số này thì khóa đăng nhập email đó tạm thời */
+const MAX_EMAIL_FAILS = 10;
 const BCRYPT_ROUNDS = 10;
 
 // So mật khẩu với một hash giả khi email không tồn tại, để thời gian trả lời như nhau
@@ -59,17 +61,19 @@ export async function register(_: AuthState, fd: FormData): Promise<AuthState> {
   }
 
   const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
-  // Tài khoản chưa xác minh (gõ nhầm rồi bỏ dở) thì cập nhật lại tên + mật khẩu
+  // Email chưa có tài khoản: tạo mới. Đã có tài khoản chưa xác minh (gõ nhầm rồi bỏ dở, hoặc
+  // người khác đăng ký trùng): KHÔNG ghi đè ở đây. Tên + mật khẩu mới nằm trong cookie chờ OTP,
+  // chỉ được ghi vào tài khoản khi nhập đúng mã gửi về email (xem verifyEmail).
   await prisma.user.upsert({
     where: { email },
-    update: { name, passwordHash },
+    update: {},
     create: { email, name, passwordHash },
   });
 
   const sent = await issueOtp(email, "VERIFY", await clientIp());
   // Đang phải chờ gửi lại thì mã trước vẫn dùng được, cứ chuyển sang trang nhập mã
   if (!sent.ok && !sent.retryAfter) return { error: sent.error };
-  await setPendingOtp(email, "VERIFY", next);
+  await setPendingOtp(email, "VERIFY", next, { name, hash: passwordHash });
   redirect("/xac-minh");
 }
 
@@ -84,9 +88,14 @@ export async function verifyEmail(_: AuthState, fd: FormData): Promise<AuthState
   const result = await checkOtp(pending.email, "VERIFY", code.data);
   if (!result.ok) return { error: result.error };
 
+  // Đăng ký từ chính trình duyệt này thì áp tên + mật khẩu đã nhập lúc đăng ký
+  // (người nhập đúng mã là chủ email). Đến từ trang đăng nhập thì giữ nguyên mật khẩu đang có.
   const user = await prisma.user.update({
     where: { email: pending.email },
-    data: { emailVerifiedAt: new Date() },
+    data: {
+      emailVerifiedAt: new Date(),
+      ...(pending.reg && { name: pending.reg.name, passwordHash: pending.reg.hash }),
+    },
     select: { id: true, sessionVersion: true, lockedAt: true },
   });
   await clearPendingOtp();
@@ -126,6 +135,13 @@ export async function login(_: AuthState, fd: FormData): Promise<AuthState> {
   const password = field(fd, "password");
   const next = safeNext(field(fd, "tiep"));
 
+  // Đếm thêm theo email: đăng nhập đúng tài khoản khác chỉ xóa bộ đếm theo IP,
+  // nên không thể "reset" để dò mật khẩu một người cụ thể mãi được.
+  const emailKey = email.success ? hashIp(`email:${email.data}`) : null;
+  if (emailKey && (await countAttempts("reader-email", emailKey, LOGIN_WINDOW_MIN)) >= MAX_EMAIL_FAILS) {
+    return { error: `Tài khoản này bị nhập sai mật khẩu quá nhiều lần. Thử lại sau ${LOGIN_WINDOW_MIN} phút, hoặc dùng “Quên mật khẩu”.` };
+  }
+
   const user = email.success
     ? await prisma.user.findUnique({
         where: { email: email.data },
@@ -135,9 +151,11 @@ export async function login(_: AuthState, fd: FormData): Promise<AuthState> {
   const passOk = await bcrypt.compare(password, user?.passwordHash ?? (await getDummyHash()));
   if (!user || !passOk) {
     await recordAttempt("reader", ip);
+    if (emailKey) await recordAttempt("reader-email", emailKey);
     return { error: "Sai email hoặc mật khẩu." };
   }
   await clearAttempts("reader", ip);
+  if (emailKey) await clearAttempts("reader-email", emailKey);
 
   if (user.lockedAt) return { error: "Tài khoản đã bị khóa. Liên hệ quản trị viên nếu có nhầm lẫn." };
 
@@ -215,6 +233,8 @@ export async function resetPassword(_: AuthState, fd: FormData): Promise<AuthSta
     select: { id: true, sessionVersion: true, lockedAt: true },
   });
   await clearPendingOtp();
+  // chủ tài khoản đã chứng minh qua email: gỡ khóa "sai mật khẩu quá nhiều lần"
+  await clearAttempts("reader-email", hashIp(`email:${pending.email}`));
   if (user.lockedAt) return { error: "Tài khoản đã bị khóa." };
   await startReaderSession(user.id, user.sessionVersion);
   redirect("/tai-khoan?doi-mat-khau=1");

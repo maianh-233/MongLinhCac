@@ -1,8 +1,13 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { vnDate } from "@/lib/text";
+import { clientIp, hashIp } from "@/lib/client-ip";
+import { countAttempts, recordAttempt } from "@/lib/rate-limit";
 
 const Body = z.object({ chapterId: z.number().int().positive() });
+
+/** Một IP được tính tối đa chừng này lượt đọc mỗi giờ (đọc nhanh cỡ nào cũng không vượt), để không bơm khống bảng xếp hạng */
+const VIEWS_PER_HOUR = 120;
 
 /** Ghi một lượt đọc chương (trình duyệt gửi khi chương được mở). */
 export async function POST(request: Request) {
@@ -14,6 +19,11 @@ export async function POST(request: Request) {
     select: { id: true, storyId: true },
   });
   if (!chapter) return new Response(null, { status: 404 });
+
+  // Quá giới hạn: vẫn trả 204 như bình thường, chỉ là không cộng lượt đọc
+  const ipKey = hashIp(await clientIp());
+  if ((await countAttempts("view", ipKey, 60)) >= VIEWS_PER_HOUR) return new Response(null, { status: 204 });
+  await recordAttempt("view", ipKey);
 
   const date = vnDate();
   await prisma.$transaction([

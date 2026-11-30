@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { vnDate } from "@/lib/text";
+import { clientIp, hashIp } from "@/lib/client-ip";
+import { countAttempts, recordAttempt } from "@/lib/rate-limit";
+
+/** Một IP được tính tối đa chừng này lượt bấm link mỗi giờ, để số liệu thống kê không bị bơm khống */
+const CLICKS_PER_HOUR = 60;
 
 const Body = z.object({
   chapterId: z.number().int().positive(),
@@ -14,6 +19,10 @@ export async function POST(request: Request) {
 
   const link = await prisma.affiliateLink.findUnique({ where: { id: parsed.data.linkId }, select: { id: true } });
   if (!link) return new Response(null, { status: 404 });
+
+  const ipKey = hashIp(await clientIp());
+  if ((await countAttempts("click", ipKey, 60)) >= CLICKS_PER_HOUR) return new Response(null, { status: 204 });
+  await recordAttempt("click", ipKey);
 
   const date = vnDate();
   await prisma.$transaction([

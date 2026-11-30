@@ -11,6 +11,7 @@ import { CommentSection } from "@/components/comments/CommentSection";
 import { countStoryComments } from "@/lib/comments";
 import { getRelatedStories } from "@/lib/related";
 import { RelatedStories } from "@/components/RelatedStories";
+import { Pagination, parsePage } from "@/components/Pagination";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,7 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/tr
 
   const total = story._count.chapters;
   const pages = Math.max(1, Math.ceil(total / PER_PAGE));
-  const page = Math.min(pages, Math.max(1, Number(sp.trang) || 1));
+  const page = parsePage(sp.trang, pages);
   const user = await getCurrentUser();
   const [chapters, first, myRating, commentCount, related] = await Promise.all([
     prisma.chapter.findMany({
@@ -107,7 +108,7 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/tr
                 <Link
                   key={g}
                   href={`/?the=${encodeURIComponent(g)}`}
-                  className="rounded-sm border border-gold/60 px-2.5 py-0.5 text-xs text-ink-soft hover:border-son hover:text-son"
+                  className="rounded-sm border border-gold/60 px-3 py-1.5 text-xs text-ink-soft hover:border-son hover:text-son"
                 >
                   {g}
                 </Link>
@@ -152,21 +153,13 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/tr
             ))}
           </ul>
         )}
-        {pages > 1 && (
-          <nav className="mt-6 flex flex-wrap justify-center gap-2" aria-label="Trang mục lục">
-            {Array.from({ length: pages }, (_, i) => i + 1).map((p) => (
-              <Link
-                key={p}
-                href={`/truyen/${story.slug}?trang=${p}#muc-luc`}
-                className={`min-w-10 rounded-sm border px-2 py-1 text-center text-sm ${
-                  p === page ? "border-son bg-son text-gold-light" : "border-gold/60 hover:border-son"
-                }`}
-              >
-                {p}
-              </Link>
-            ))}
-          </nav>
-        )}
+        <Pagination
+          className="mt-6"
+          label="Trang mục lục"
+          page={page}
+          totalPages={pages}
+          href={(p) => `/truyen/${story.slug}${p > 1 ? `?trang=${p}` : ""}#muc-luc`}
+        />
       </section>
 
       <RelatedStories stories={related} />

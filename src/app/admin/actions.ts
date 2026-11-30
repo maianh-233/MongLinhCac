@@ -64,7 +64,10 @@ const StorySchema = z.object({
   title: z.string().trim().min(1, "Chưa nhập tên truyện").max(200),
   slug: z.string().trim().max(80),
   author: z.string().trim().max(120),
-  coverUrl: z.union([z.literal(""), z.url("Link ảnh bìa không hợp lệ")]),
+  coverUrl: z.union([
+    z.literal(""),
+    z.url({ protocol: /^https?$/, error: "Link ảnh bìa không hợp lệ (phải bắt đầu bằng http:// hoặc https://)" }),
+  ]),
   description: z.string().trim().max(10_000),
   genres: z.string(),
   status: z.enum(["ONGOING", "COMPLETED"]),

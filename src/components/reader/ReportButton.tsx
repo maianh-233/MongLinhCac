@@ -57,7 +57,7 @@ export function ReportButton({ chapterId, chapterLabel }: { chapterId: number; c
           onClick={open}
           // chờ đọc xong localStorage mới cho bấm, tránh nút nhảy chữ
           disabled={reported === undefined}
-          className="mx-auto flex items-center gap-1.5 text-sm text-ink-soft underline-offset-2 hover:text-son hover:underline disabled:invisible"
+          className="mx-auto flex min-h-10 items-center gap-1.5 px-3 text-sm text-ink-soft underline-offset-2 hover:text-son hover:underline disabled:invisible"
         >
           <Flag size={14} aria-hidden /> Báo lỗi chương
         </button>

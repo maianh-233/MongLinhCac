@@ -1,7 +1,9 @@
 // Giới hạn số lần làm một việc theo IP, ghi vào bảng LoginAttempt (không cần Redis).
 import { prisma } from "./prisma";
 
-export type RateScope = "admin" | "reader" | "otp" | "report";
+// Cột `ip` là "khóa" để đếm: thường là IP; riêng "reader-email" là băm của email
+// (đếm số lần sai mật khẩu của một tài khoản, dù kẻ xấu đổi IP liên tục).
+export type RateScope = "admin" | "reader" | "reader-email" | "otp" | "report" | "view" | "click";
 
 /** Số lần IP này đã làm việc `scope` trong `windowMin` phút gần nhất. */
 export function countAttempts(scope: RateScope, ip: string, windowMin: number) {

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { slugify } from "@/lib/text";
 import { StoryCard } from "@/components/StoryCard";
@@ -9,6 +10,7 @@ import { FeaturedStories } from "@/components/FeaturedStories";
 import { FestivalBanner } from "@/components/festival/FestivalBanner";
 import { FEATURED_LIMIT, getSettings } from "@/lib/settings";
 import { getFestival } from "@/lib/festivals";
+import { Pagination, parsePage } from "@/components/Pagination";
 import type { Prisma } from "@/generated/prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +21,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
   const genre = typeof sp.the === "string" ? sp.the : "";
-  const page = Math.max(1, Number(sp.trang) || 1);
+  const page = parsePage(sp.trang);
 
   const where: Prisma.StoryWhereInput = {};
   if (q) {
@@ -70,7 +72,6 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const festival = isLanding ? getFestival(settings.festival) : null;
   const genres = [...new Set(allGenres.flatMap((s) => s.genres))].sort((a, b) => a.localeCompare(b, "vi"));
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
   const link = (params: { the?: string; trang?: number }) => {
     const u = new URLSearchParams();
     if (q) u.set("q", q);
@@ -80,6 +81,9 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
     const s = u.toString();
     return s ? `/?${s}` : "/";
   };
+
+  // ?trang= quá số trang (link cũ, gõ tay) thì về trang cuối thay vì hiện trang trống
+  if (page > totalPages) redirect(link({ trang: totalPages }));
 
   return (
     <div className="space-y-8">
@@ -130,19 +134,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
         )}
       </section>
 
-      {totalPages > 1 && (
-        <nav className="flex items-center justify-center gap-3" aria-label="Phân trang">
-          <Link href={link({ trang: page - 1 })} className="btn-ghost" aria-disabled={page <= 1}>
-            ‹ Trước
-          </Link>
-          <span className="text-sm text-ink-soft">
-            Trang {page}/{totalPages}
-          </span>
-          <Link href={link({ trang: page + 1 })} className="btn-ghost" aria-disabled={page >= totalPages}>
-            Sau ›
-          </Link>
-        </nav>
-      )}
+      <Pagination page={page} totalPages={totalPages} href={(p) => link({ trang: p })} />
     </div>
   );
 }

@@ -7,28 +7,44 @@ import { getCurrentUser } from "@/lib/reader-auth";
 import { chapterPath } from "@/lib/text";
 import { logout, logoutEverywhere } from "@/app/reader-actions";
 import { ChangePasswordForm, ProfileForm } from "@/components/auth/AuthForms";
+import { Pagination, parsePage } from "@/components/Pagination";
 
 export const metadata: Metadata = { title: "Tài khoản", robots: { index: false } };
+
+const PER_PAGE = 10;
 
 const dateFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "medium" });
 
 export default async function AccountPage({ searchParams }: PageProps<"/tai-khoan">) {
   const user = await getCurrentUser();
   if (!user) redirect("/dang-nhap?tiep=/tai-khoan");
-  const justReset = (await searchParams)["doi-mat-khau"] === "1";
+  const sp = await searchParams;
+  const justReset = sp["doi-mat-khau"] === "1";
 
-  const [info, ratings, comments] = await Promise.all([
+  const myComments = { userId: user.id, deletedAt: null, hiddenAt: null };
+  const [info, ratingTotal, commentTotal] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { createdAt: true } }),
+    prisma.rating.count({ where: { userId: user.id } }),
+    prisma.comment.count({ where: myComments }),
+  ]);
+  const ratingPages = Math.max(1, Math.ceil(ratingTotal / PER_PAGE));
+  const commentPages = Math.max(1, Math.ceil(commentTotal / PER_PAGE));
+  const ratingPage = parsePage(sp["trang-sao"], ratingPages);
+  const commentPage = parsePage(sp["trang-bl"], commentPages);
+
+  const [ratings, comments] = await Promise.all([
     prisma.rating.findMany({
       where: { userId: user.id },
-      orderBy: { updatedAt: "desc" },
-      take: 20,
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      skip: (ratingPage - 1) * PER_PAGE,
+      take: PER_PAGE,
       select: { stars: true, story: { select: { title: true, slug: true } } },
     }),
     prisma.comment.findMany({
-      where: { userId: user.id, deletedAt: null, hiddenAt: null },
-      orderBy: { createdAt: "desc" },
-      take: 10,
+      where: myComments,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (commentPage - 1) * PER_PAGE,
+      take: PER_PAGE,
       select: {
         id: true,
         content: true,
@@ -38,6 +54,17 @@ export default async function AccountPage({ searchParams }: PageProps<"/tai-khoa
       },
     }),
   ]);
+
+  // Giữ trang của mục còn lại khi chuyển trang mục này
+  const pageHref = (key: "trang-sao" | "trang-bl", p: number, anchor: string) => {
+    const u = new URLSearchParams();
+    if (ratingPage > 1) u.set("trang-sao", String(ratingPage));
+    if (commentPage > 1) u.set("trang-bl", String(commentPage));
+    if (p > 1) u.set(key, String(p));
+    else u.delete(key);
+    const q = u.toString();
+    return `/tai-khoan${q ? `?${q}` : ""}#${anchor}`;
+  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -73,15 +100,17 @@ export default async function AccountPage({ searchParams }: PageProps<"/tai-khoa
         </section>
       </div>
 
-      <section className="frame px-5 py-6">
-        <h2 className="mb-3 font-serif text-lg font-bold text-son">Truyện đã chấm sao</h2>
+      <section id="da-cham-sao" className="frame scroll-mt-6 px-5 py-6">
+        <h2 className="mb-3 font-serif text-lg font-bold text-son">
+          Truyện đã chấm sao {ratingTotal > 0 && <span className="text-sm font-normal text-ink-soft">({ratingTotal})</span>}
+        </h2>
         {ratings.length === 0 ? (
           <p className="text-sm text-ink-soft">Bạn chưa chấm sao truyện nào.</p>
         ) : (
           <ul className="divide-y divide-gold/25">
             {ratings.map((r) => (
               <li key={r.story.slug} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <Link href={`/truyen/${r.story.slug}`} className="hover:text-son">
+                <Link href={`/truyen/${r.story.slug}`} className="min-w-0 truncate py-1 hover:text-son">
                   {r.story.title}
                 </Link>
                 <span className="shrink-0 text-gold-dark" aria-label={`${r.stars} sao`}>
@@ -92,10 +121,19 @@ export default async function AccountPage({ searchParams }: PageProps<"/tai-khoa
             ))}
           </ul>
         )}
+        <Pagination
+          className="mt-4"
+          label="Trang truyện đã chấm sao"
+          page={ratingPage}
+          totalPages={ratingPages}
+          href={(p) => pageHref("trang-sao", p, "da-cham-sao")}
+        />
       </section>
 
-      <section className="frame px-5 py-6">
-        <h2 className="mb-3 font-serif text-lg font-bold text-son">Bình luận gần đây</h2>
+      <section id="binh-luan-cua-toi" className="frame scroll-mt-6 px-5 py-6">
+        <h2 className="mb-3 font-serif text-lg font-bold text-son">
+          Bình luận của bạn {commentTotal > 0 && <span className="text-sm font-normal text-ink-soft">({commentTotal})</span>}
+        </h2>
         {comments.length === 0 ? (
           <p className="text-sm text-ink-soft">Bạn chưa bình luận.</p>
         ) : (
@@ -117,6 +155,13 @@ export default async function AccountPage({ searchParams }: PageProps<"/tai-khoa
             })}
           </ul>
         )}
+        <Pagination
+          className="mt-4"
+          label="Trang bình luận của bạn"
+          page={commentPage}
+          totalPages={commentPages}
+          href={(p) => pageHref("trang-bl", p, "binh-luan-cua-toi")}
+        />
       </section>
 
       <section className="frame px-5 py-6">
