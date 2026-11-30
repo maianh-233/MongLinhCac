@@ -1,7 +1,7 @@
 "use server";
 
 import bcrypt from "bcryptjs";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -10,6 +10,9 @@ import { requireAdmin } from "@/lib/auth";
 import { SESSION_COOKIE, SESSION_DAYS, signSession } from "@/lib/session";
 import { slugify } from "@/lib/text";
 import { fromVnInput, nextOccurrence } from "@/lib/schedule";
+import { getFestival } from "@/lib/festivals";
+import { clientIp } from "@/lib/client-ip";
+import { clearAttempts, countAttempts, recordAttempt } from "@/lib/rate-limit";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -18,15 +21,9 @@ export type FormState = { error?: string; ok?: string } | undefined;
 const MAX_FAILS = 5;
 const FAIL_WINDOW_MIN = 15;
 
-async function clientIp() {
-  const h = await headers();
-  return h.get("x-forwarded-for")?.split(",")[0].trim() || h.get("x-real-ip") || "unknown";
-}
-
 export async function login(_: FormState, formData: FormData): Promise<FormState> {
   const ip = await clientIp();
-  const since = new Date(Date.now() - FAIL_WINDOW_MIN * 60_000);
-  const fails = await prisma.loginAttempt.count({ where: { ip, createdAt: { gte: since } } });
+  const fails = await countAttempts("admin", ip, FAIL_WINDOW_MIN);
   if (fails >= MAX_FAILS) {
     return { error: `Sai quá ${MAX_FAILS} lần. Thử lại sau ${FAIL_WINDOW_MIN} phút.` };
   }
@@ -40,13 +37,11 @@ export async function login(_: FormState, formData: FormData): Promise<FormState
   const hash = Buffer.from(hashB64, "base64").toString("utf8");
   const passOk = await bcrypt.compare(password, hash);
   if (!passOk || username !== expectedUser) {
-    await prisma.loginAttempt.create({ data: { ip } });
-    // dọn bản ghi cũ
-    await prisma.loginAttempt.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 86_400_000) } } });
+    await recordAttempt("admin", ip);
     return { error: "Sai tên đăng nhập hoặc mật khẩu." };
   }
 
-  await prisma.loginAttempt.deleteMany({ where: { ip } });
+  await clearAttempts("admin", ip);
   (await cookies()).set(SESSION_COOKIE, await signSession(username), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -110,6 +105,18 @@ export async function saveStory(_: FormState, formData: FormData): Promise<FormS
   redirect(`/admin/truyen/${created.id}`);
 }
 
+/** Ghim / bỏ ghim truyện lên mục "Truyện đề cử" ở trang chủ */
+export async function togglePin(formData: FormData) {
+  await requireAdmin();
+  const id = Number(formData.get("id"));
+  const story = await prisma.story.findUnique({ where: { id }, select: { pinnedAt: true } });
+  if (!story) return;
+  // không đụng updatedAt để truyện không nhảy lên "Mới cập nhật"
+  await prisma.$executeRaw`UPDATE "Story" SET "pinnedAt" = ${story.pinnedAt ? null : new Date()} WHERE "id" = ${id}`;
+  revalidatePath("/admin/truyen", "layout");
+  revalidatePath("/");
+}
+
 export async function deleteStory(formData: FormData) {
   await requireAdmin();
   const id = Number(formData.get("id"));
@@ -146,7 +153,15 @@ export async function saveChapter(_: FormState, formData: FormData): Promise<For
   if (clash) return { error: `Chương ${data.number} đã tồn tại.` };
 
   if (id) {
-    await prisma.chapter.update({ where: { id }, data });
+    await prisma.$transaction([
+      prisma.chapter.update({ where: { id }, data }),
+      // Sửa chương xong thì coi như đã xử lý các báo lỗi đang mở của chương đó
+      prisma.chapterReport.updateMany({
+        where: { chapterId: id, status: "OPEN" },
+        data: { status: "RESOLVED", resolvedAt: new Date() },
+      }),
+    ]);
+    revalidatePath("/admin", "layout");
   } else {
     await prisma.$transaction([
       prisma.chapter.create({ data: { ...data, storyId } }),
@@ -218,8 +233,60 @@ export async function saveSettings(_: FormState, formData: FormData): Promise<Fo
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   await prisma.setting.upsert({ where: { id: 1 }, update: parsed.data, create: { id: 1, ...parsed.data } });
-  revalidatePath("/admin/cai-dat");
+  revalidatePath("/", "layout");
   return { ok: "Đã lưu cài đặt." };
+}
+
+// ───────────────────────── Thông báo chạy chữ ─────────────────────────
+
+const NoticeSchema = z.object({
+  noticeEnabled: z.boolean(),
+  noticeText: z.string().trim().max(300, "Thông báo tối đa 300 ký tự"),
+  // link trong web (/truyen/...) hoặc link http(s) ngoài
+  noticeUrl: z.string().refine((v) => {
+    if (v === "" || /^\/(?!\/)/.test(v)) return true;
+    try {
+      return ["http:", "https:"].includes(new URL(v).protocol);
+    } catch {
+      return false;
+    }
+  }, "Link không hợp lệ (bắt đầu bằng https:// hoặc /)"),
+});
+
+export async function saveNotice(_: FormState, formData: FormData): Promise<FormState> {
+  await requireAdmin();
+  const parsed = NoticeSchema.safeParse({
+    noticeEnabled: formData.get("noticeEnabled") === "on",
+    noticeText: formData.get("noticeText") ?? "",
+    noticeUrl: String(formData.get("noticeUrl") ?? "").trim(),
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  if (parsed.data.noticeEnabled && !parsed.data.noticeText) return { error: "Bật thông báo thì cần nhập nội dung." };
+  await prisma.setting.upsert({ where: { id: 1 }, update: parsed.data, create: { id: 1, ...parsed.data } });
+  revalidatePath("/", "layout");
+  return { ok: parsed.data.noticeEnabled ? "Đã lưu, thông báo đang hiện trên web." : "Đã lưu, thông báo đang tắt." };
+}
+
+// ───────────────────────── Giao diện ngày lễ ─────────────────────────
+
+const FestivalSchema = z.object({
+  festival: z.string().refine((v) => v === "" || getFestival(v) !== null, "Ngày lễ không hợp lệ"),
+  festivalGreeting: z.string().trim().max(80, "Lời chúc tối đa 80 ký tự"),
+  festivalEffects: z.boolean(),
+});
+
+export async function saveFestival(_: FormState, formData: FormData): Promise<FormState> {
+  await requireAdmin();
+  const parsed = FestivalSchema.safeParse({
+    festival: formData.get("festival") ?? "",
+    festivalGreeting: formData.get("festivalGreeting") ?? "",
+    festivalEffects: formData.get("festivalEffects") === "on",
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  await prisma.setting.upsert({ where: { id: 1 }, update: parsed.data, create: { id: 1, ...parsed.data } });
+  revalidatePath("/", "layout");
+  const f = getFestival(parsed.data.festival);
+  return { ok: f ? `Đã bật giao diện ${f.name}.` : "Đã tắt giao diện ngày lễ, web về giao diện thường." };
 }
 
 // ───────────────────────── Lịch đăng văn án ─────────────────────────
@@ -287,5 +354,73 @@ export async function deletePost(formData: FormData) {
   await requireAdmin();
   const id = Number(formData.get("id"));
   if (id) await prisma.postSchedule.delete({ where: { id } });
+  revalidatePath("/admin", "layout");
+}
+
+// ───────────────────────── Độc giả ─────────────────────────
+
+/** Khóa / mở khóa tài khoản độc giả. Khóa thì tăng sessionVersion để đăng xuất người đó ngay. */
+export async function toggleUserLock(formData: FormData) {
+  await requireAdmin();
+  const id = z.coerce.number().int().positive().safeParse(formData.get("id"));
+  if (!id.success) return;
+  const user = await prisma.user.findUnique({ where: { id: id.data }, select: { lockedAt: true } });
+  if (!user) return;
+  await prisma.user.update({
+    where: { id: id.data },
+    data: user.lockedAt ? { lockedAt: null } : { lockedAt: new Date(), sessionVersion: { increment: 1 } },
+  });
+  revalidatePath("/admin/doc-gia");
+  revalidatePath("/admin/binh-luan");
+}
+
+// ───────────────────────── Bình luận ─────────────────────────
+
+/** Ẩn / hiện lại một bình luận (ẩn thì độc giả không thấy nữa, câu trả lời của nó cũng mất theo). */
+export async function toggleCommentHidden(formData: FormData) {
+  await requireAdmin();
+  const id = z.coerce.number().int().positive().safeParse(formData.get("id"));
+  if (!id.success) return;
+  const c = await prisma.comment.findUnique({ where: { id: id.data }, select: { hiddenAt: true } });
+  if (!c) return;
+  await prisma.comment.update({ where: { id: id.data }, data: { hiddenAt: c.hiddenAt ? null : new Date() } });
+  revalidatePath("/admin", "layout");
+}
+
+export async function saveBannedWords(_: FormState, formData: FormData): Promise<FormState> {
+  await requireAdmin();
+  const raw = String(formData.get("bannedWords") ?? "");
+  // mỗi dòng một từ, bỏ dòng trống và dòng trùng (không phân biệt hoa thường)
+  const seen = new Set<string>();
+  const words = raw
+    .split(/\r?\n/)
+    .map((w) => w.trim().replace(/\s+/g, " "))
+    .filter((w) => {
+      const k = w.toLowerCase();
+      if (!w || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  if (words.length > 2000) return { error: "Tối đa 2000 từ cấm." };
+  if (words.some((w) => w.length > 60)) return { error: "Mỗi từ cấm tối đa 60 ký tự." };
+  const bannedWords = words.join("\n");
+  await prisma.setting.upsert({ where: { id: 1 }, update: { bannedWords }, create: { id: 1, bannedWords } });
+  revalidatePath("/admin/cai-dat");
+  return { ok: words.length ? `Đã lưu ${words.length} từ cấm.` : "Đã xóa hết từ cấm." };
+}
+
+// ───────────────────────── Báo lỗi chương ─────────────────────────
+
+/** Đánh dấu đã xử lý một báo lỗi, hoặc mở lại nếu đã xử lý. */
+export async function toggleReportResolved(formData: FormData) {
+  await requireAdmin();
+  const id = z.coerce.number().int().positive().safeParse(formData.get("id"));
+  if (!id.success) return;
+  const r = await prisma.chapterReport.findUnique({ where: { id: id.data }, select: { status: true } });
+  if (!r) return;
+  await prisma.chapterReport.update({
+    where: { id: id.data },
+    data: r.status === "OPEN" ? { status: "RESOLVED", resolvedAt: new Date() } : { status: "OPEN", resolvedAt: null },
+  });
   revalidatePath("/admin", "layout");
 }

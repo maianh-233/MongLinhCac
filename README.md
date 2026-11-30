@@ -8,11 +8,12 @@ Web sống nhờ **link tiếp thị liên kết Shopee**: mỗi lần mở mộ
 
 ## Tính năng
 
-### Độc giả (không cần đăng ký)
+### Độc giả (đọc và nghe không cần đăng ký)
 
 - Kho truyện: tìm theo tên/tác giả (gõ không dấu cũng được), lọc theo thể loại, phân trang.
 - Trang truyện: bìa, tác giả, tình trạng, giới thiệu, mục lục, nút "Đọc từ đầu" và "Đọc tiếp chương X" (nhớ chương đang đọc dở).
-- Trang đọc chương: chỉnh cỡ chữ, 3 nền (Giấy / Trắng / Đêm), chương trước/sau, mục lục.
+- Trang đọc chương: bảng "Aa" chỉnh cỡ chữ, nền (Giấy / Trắng / Đêm), kiểu chữ có chân / không chân, giãn dòng, độ rộng cột chữ; chương trước/sau; ngăn kéo mục lục tìm được theo số hoặc tên chương.
+- **Tài khoản độc giả** (`/dang-ky`, `/dang-nhap`, `/tai-khoan`): đăng ký bằng email + mật khẩu, xác minh bằng mã OTP 6 số gửi qua email, quên mật khẩu tự lấy lại bằng OTP. Phiên đăng nhập là JWT trong cookie httpOnly. Cần tài khoản để chấm sao và bình luận.
 - **Cổng Shopee**: mỗi lần bấm link chỉ mở khóa **đúng 1 chương** (giữ trong 24 giờ, đổi được trong admin). Mở chương khác thì hộp thoại hiện lại.
 - **Nghe audio**: phát / tạm dừng / dừng / đoạn trước / đoạn sau, tốc độ 0.75x–2x, tô sáng đoạn đang đọc, tự cuộn theo, **đọc hết chương thì tự sang chương sau** (chương sau chưa mở khóa thì hiện hộp thoại, bấm xong tự đọc tiếp).
 - Trang **Giới thiệu** giải thích vì sao có link Shopee, kèm câu hỏi thường gặp.
@@ -29,7 +30,11 @@ Web sống nhờ **link tiếp thị liên kết Shopee**: mỗi lần mở mộ
   - Nút "Sao chép văn án", "Mở Facebook / TikTok Studio", "Đã đăng" (lịch lặp sẽ tự tạo lần kế tiếp).
   - Web chỉ nhắc và soạn sẵn, **không tự đăng** (tự đăng cần API của Facebook/TikTok, phải xin duyệt).
 - **Link Shopee**: thêm nhiều link, bật/tắt từng link, xem lượt bấm. Mỗi lần mở chương, web chọn ngẫu nhiên một link đang bật.
-- **Cài đặt**: bật/tắt cổng Shopee, số chương đầu không cần bấm link (mặc định 0), số giờ giữ mở khóa.
+- **Truyện đề cử**: bấm ghim ở danh sách truyện, truyện hiện ở mục "Truyện đề cử" đầu trang chủ (6 truyện ghim mới nhất).
+- **Cài đặt**:
+  - Cổng Shopee: bật/tắt, số chương đầu không cần bấm link (mặc định 0), số giờ giữ mở khóa.
+  - **Thông báo chạy chữ** trên đầu mọi trang độc giả (kèm link tùy chọn). Độc giả bấm ✕ để ẩn, đổi nội dung thì hiện lại.
+  - **Giao diện ngày lễ**: admin **tự chọn bật**, web không tự bật theo lịch. Có Tết (hoa mai vàng), Valentine, 8/3, 1/6, Thất Tịch, Vu Lan, Trung Thu (trăng vàng, mây, đèn lồng), 20/10, Halloween, siêu sale ngày đôi, Giáng sinh, Tết Dương lịch. Gồm tranh ở đầu trang, băng lời chúc ở trang chủ, hiệu ứng rơi (tắt được; không hiện ở trang đọc chương).
 
 ---
 
@@ -69,6 +74,16 @@ npm run dev                        # mở http://localhost:3000, admin ở /admi
 | `ADMIN_PASSWORD_HASH` | Kết quả của `npm run hash-password -- "..."` |
 | `SESSION_SECRET` | Chuỗi ngẫu nhiên ≥ 32 ký tự. Tạo: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `NEXT_PUBLIC_SITE_URL` | Địa chỉ web, ví dụ `https://monglinhcac.vercel.app` (dùng cho sitemap và link trong văn án) |
+| `SMTP_HOST`, `SMTP_PORT` | Máy chủ gửi email OTP. Gmail: `smtp.gmail.com`, `465` |
+| `SMTP_USER`, `SMTP_PASS` | Địa chỉ Gmail và **Mật khẩu ứng dụng** (xem bên dưới). Chạy trên máy mà để trống thì mã OTP được in ra cửa sổ `npm run dev` |
+| `MAIL_FROM` | Không bắt buộc. Tên người gửi, ví dụ `Mộng Linh Các <ten@gmail.com>` |
+
+#### Lấy "Mật khẩu ứng dụng" Gmail để gửi mã OTP
+
+1. Nên tạo một Gmail riêng cho web (không dùng Gmail cá nhân).
+2. Vào <https://myaccount.google.com/security> → bật **Xác minh 2 bước**.
+3. Vào <https://myaccount.google.com/apppasswords> → đặt tên (ví dụ `monglinhcac`) → **Tạo** → copy 16 ký tự (bỏ dấu cách) vào `SMTP_PASS`.
+4. Gmail cho gửi khoảng 500 email/ngày. Khi web đông hơn hoặc có tên miền riêng, đổi sang dịch vụ như Resend: chỉ cần sửa `src/lib/mail.ts`.
 
 ### Lệnh hữu ích
 
@@ -82,12 +97,21 @@ npm run dev                        # mở http://localhost:3000, admin ở /admi
 
 ---
 
+## Tạo video TikTok từ chương truyện
+
+Trong admin, mở một truyện, bấm biểu tượng 🎬 ở chương cần làm (hoặc nút **Tạo video** trong trang sửa chương).
+
+- Giọng đọc là giọng tiếng Việt có sẵn của Windows (**Microsoft An**), chạy offline, không dùng AI. Vì vậy **chỉ dùng được khi chạy `npm run dev` trên máy Windows**. Trên Vercel, trang này chỉ hiện hướng dẫn. Muốn làm video cho truyện trên web thật thì trỏ `DATABASE_URL` trong `.env` vào database Neon.
+- Video dọc 1080×1920, khung cảnh cổ phong vẽ bằng code, phụ đề khớp từng câu, cuối video mời đọc tiếp trên web. Có thể thêm nhạc nền từ máy.
+- Video được dựng ngay trên trình duyệt (cần Chrome hoặc Edge). **Server không lưu**: bấm **Tải video** để lưu về máy, đóng tab là mất.
+- Dựng mất khoảng 0,6 lần thời lượng video (chương 10 phút mất khoảng 6 phút).
+
 ## Deploy lên Vercel + Neon (miễn phí)
 
 1. **Database**: tạo tài khoản ở <https://neon.tech> → tạo project (chọn vùng Singapore cho gần Việt Nam) → copy **connection string**.
 2. **Code**: đẩy thư mục này lên một repo GitHub (file `.env` không bị đẩy lên).
 3. **Vercel**: <https://vercel.com> → *Add New Project* → chọn repo.
-4. Khai báo 5 biến môi trường ở bảng trên trong *Environment Variables* (`DATABASE_URL` là chuỗi của Neon).
+4. Khai báo các biến môi trường ở bảng trên trong *Environment Variables* (`DATABASE_URL` là chuỗi của Neon).
 5. Bấm **Deploy**. Script `vercel-build` tự chạy `prisma migrate deploy` để tạo bảng rồi build.
 6. Vào `https://<ten-web>.vercel.app/admin`, đăng nhập, thêm link Shopee và truyện đầu tiên.
 

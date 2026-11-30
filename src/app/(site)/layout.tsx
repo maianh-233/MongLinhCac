@@ -1,28 +1,55 @@
 import Link from "next/link";
+import { Trophy } from "lucide-react";
 import { Seal } from "@/components/Seal";
+import { NoticeBar } from "@/components/NoticeBar";
+import { FestivalArt } from "@/components/festival/FestivalArt";
+import { FallingParticles } from "@/components/festival/FallingParticles";
+import { getSettings } from "@/lib/settings";
+import { getFestival } from "@/lib/festivals";
+import { getCurrentUser } from "@/lib/reader-auth";
+import { UserMenu } from "@/components/auth/UserMenu";
 
-export default function SiteLayout({ children }: { children: React.ReactNode }) {
+export default async function SiteLayout({ children }: { children: React.ReactNode }) {
+  const [settings, user] = await Promise.all([getSettings(), getCurrentUser()]);
+  const festival = getFestival(settings.festival);
+  const notice = settings.noticeEnabled ? settings.noticeText.trim() : "";
+
   return (
     <>
+      {notice && <NoticeBar text={notice} url={settings.noticeUrl} />}
+
       <header className="relative bg-son-dark text-gold-light">
         <div className="pattern-clouds absolute inset-0" aria-hidden />
-        <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-          <Link href="/" className="flex items-center gap-3">
+        {festival && (
+          <FestivalArt
+            kind={festival.art}
+            uid="hd"
+            className="pointer-events-none absolute left-1/2 top-0 hidden h-full w-40 -translate-x-1/2 opacity-95 md:block lg:w-48"
+          />
+        )}
+        <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:gap-4">
+          <Link href="/" className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <Seal size={42} />
             <span className="leading-tight">
-              <span className="block font-serif text-xl font-bold tracking-wide text-paper-3 sm:text-2xl">
+              <span className="block whitespace-nowrap font-serif text-lg font-bold text-paper-3 max-[359px]:sr-only sm:text-2xl sm:tracking-wide">
                 Mộng Linh Các
               </span>
               <span className="hidden text-xs tracking-[0.2em] text-gold sm:block">ĐỌC TRUYỆN · NGHE TRUYỆN</span>
             </span>
           </Link>
-          <nav className="flex items-center gap-1 text-sm font-medium sm:gap-3 sm:text-base">
-            <Link href="/" className="rounded-sm px-3 py-1.5 hover:bg-son-deep/50">
+          <nav className="flex shrink-0 items-center gap-1 whitespace-nowrap text-sm font-medium sm:gap-3 sm:text-base">
+            {/* màn nhỏ: bấm logo để về kho truyện, nhường chỗ cho "Xếp hạng" */}
+            <Link href="/" className="hidden rounded-sm px-3 py-1.5 hover:bg-son-deep/50 sm:block">
               Kho truyện
             </Link>
-            <Link href="/gioi-thieu" className="rounded-sm px-3 py-1.5 hover:bg-son-deep/50">
+            <Link href="/bang-xep-hang" className="flex items-center rounded-sm px-2 py-1.5 hover:bg-son-deep/50 sm:px-3" title="Bảng xếp hạng">
+              <Trophy size={20} strokeWidth={1.8} className="sm:hidden" aria-hidden />
+              <span className="max-sm:sr-only">Xếp hạng</span>
+            </Link>
+            <Link href="/gioi-thieu" className="hidden rounded-sm px-3 py-1.5 hover:bg-son-deep/50 sm:block">
               Giới thiệu
             </Link>
+            <UserMenu user={user ? { name: user.name } : null} />
           </nav>
         </div>
         <div className="pattern-meander bg-son-deep" aria-hidden />
@@ -42,6 +69,8 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
           </p>
         </div>
       </footer>
+
+      {festival && settings.festivalEffects && <FallingParticles kind={festival.particle} />}
     </>
   );
 }

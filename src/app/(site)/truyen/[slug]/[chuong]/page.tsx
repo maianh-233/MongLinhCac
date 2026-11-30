@@ -4,6 +4,9 @@ import { prisma } from "@/lib/prisma";
 import { getSettings } from "@/lib/settings";
 import { chapterPath, toParagraphs } from "@/lib/text";
 import { ChapterReader } from "@/components/reader/ChapterReader";
+import { CommentSection } from "@/components/comments/CommentSection";
+import { RelatedStories } from "@/components/RelatedStories";
+import { getRelatedStories } from "@/lib/related";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +18,7 @@ function parseNumber(segment: string) {
 async function load(slug: string, segment: string) {
   const number = parseNumber(segment);
   if (number === null) return null;
-  const story = await prisma.story.findUnique({ where: { slug }, select: { id: true, slug: true, title: true } });
+  const story = await prisma.story.findUnique({ where: { slug }, select: { id: true, slug: true, title: true, genres: true, status: true } });
   if (!story) return null;
   const chapter = await prisma.chapter.findUnique({ where: { storyId_number: { storyId: story.id, number } } });
   if (!chapter) return null;
@@ -57,6 +60,9 @@ export default async function ChapterPage({ params, searchParams }: PageProps<"/
   ]);
 
   // Chương nằm trong "số chương đầu miễn phí" hoặc cổng đang tắt thì không cần bấm link
+  // Hết chương để đọc tiếp thì gợi ý truyện khác
+  const related = next ? [] : await getRelatedStories(story, 2);
+
   const needsGate = settings.gateEnabled && chapter.number > settings.freeChapters;
   const link = needsGate ? pickRandom(links) : undefined;
 
@@ -71,6 +77,18 @@ export default async function ChapterPage({ params, searchParams }: PageProps<"/
       gate={link ? { linkId: link.id, url: link.url } : null}
       unlockHours={settings.unlockHours}
       autoplay={sp.nghe === "1"}
-    />
+    >
+      {related.length > 0 && (
+        <div className="mb-12">
+          <RelatedStories stories={related} compact completed={story.status === "COMPLETED"} />
+        </div>
+      )}
+      <CommentSection
+        storyId={story.id}
+        chapterId={chapter.id}
+        path={chapterPath(story.slug, chapter.number)}
+        title={`Bình luận chương ${chapter.number}`}
+      />
+    </ChapterReader>
   );
 }

@@ -2,6 +2,13 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { slugify } from "@/lib/text";
 import { StoryCard } from "@/components/StoryCard";
+import { storyCardSelect } from "@/lib/related";
+import { getRanking } from "@/lib/ranking";
+import { TopRanking } from "@/components/ranking/TopRanking";
+import { FeaturedStories } from "@/components/FeaturedStories";
+import { FestivalBanner } from "@/components/festival/FestivalBanner";
+import { FEATURED_LIMIT, getSettings } from "@/lib/settings";
+import { getFestival } from "@/lib/festivals";
 import type { Prisma } from "@/generated/prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -24,18 +31,43 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
     ];
   }
   if (genre) where.genres = { has: genre };
+  // Trang chủ "sạch" (không tìm, không lọc, trang 1) mới hiện lời chúc lễ và truyện đề cử
+  const isLanding = !q && !genre && page === 1;
 
-  const [stories, total, allGenres] = await Promise.all([
+  const [stories, total, allGenres, featured, settings, top] = await Promise.all([
     prisma.story.findMany({
       where,
       orderBy: { updatedAt: "desc" },
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
-      select: { slug: true, title: true, author: true, coverUrl: true, status: true, _count: { select: { chapters: true } } },
+      select: storyCardSelect,
     }),
     prisma.story.count({ where }),
     prisma.story.findMany({ select: { genres: true } }),
+    isLanding
+      ? prisma.story.findMany({
+          where: { pinnedAt: { not: null } },
+          orderBy: { pinnedAt: "desc" },
+          take: FEATURED_LIMIT,
+          select: {
+            slug: true,
+            title: true,
+            author: true,
+            coverUrl: true,
+            description: true,
+            status: true,
+            _count: { select: { chapters: true } },
+          },
+        })
+      : [],
+    getSettings(),
+    isLanding
+      ? Promise.all([getRanking("ngay", 5), getRanking("tuan", 5), getRanking("thang", 5)]).then(
+          ([ngay, tuan, thang]) => ({ ngay, tuan, thang }),
+        )
+      : null,
   ]);
+  const festival = isLanding ? getFestival(settings.festival) : null;
   const genres = [...new Set(allGenres.flatMap((s) => s.genres))].sort((a, b) => a.localeCompare(b, "vi"));
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
@@ -51,6 +83,8 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
 
   return (
     <div className="space-y-8">
+      {festival && <FestivalBanner festival={festival} greeting={settings.festivalGreeting} />}
+
       <section className="frame px-5 py-8 text-center sm:px-10">
         <p className="text-sm tracking-[0.3em] text-gold-dark">— 夢 靈 閣 —</p>
         <h1 className="mt-2 font-serif text-3xl font-bold text-son-dark sm:text-4xl">Kho truyện Mộng Linh Các</h1>
@@ -76,6 +110,10 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
           ))}
         </nav>
       )}
+
+      {featured.length > 0 && <FeaturedStories stories={featured} />}
+
+      {top && (top.ngay.length > 0 || top.tuan.length > 0 || top.thang.length > 0) && <TopRanking data={top} />}
 
       <section>
         <h2 className="heading-orn mb-6 text-xl">

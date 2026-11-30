@@ -1,11 +1,13 @@
 /* eslint-disable @next/next/no-img-element -- ảnh bìa là URL bất kỳ */
 import Link from "next/link";
-import { BookOpen, Eye, Pencil, Plus, Search } from "lucide-react";
+import { BookOpen, Eye, Pencil, Pin, PinOff, Plus, Search } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { slugify } from "@/lib/text";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { Seal } from "@/components/Seal";
+import { togglePin } from "@/app/admin/actions";
+import { FEATURED_LIMIT } from "@/lib/settings";
 
 export default async function AdminStories({ searchParams }: PageProps<"/admin/truyen">) {
   const q = String((await searchParams).q ?? "").trim();
@@ -13,7 +15,8 @@ export default async function AdminStories({ searchParams }: PageProps<"/admin/t
     where: q
       ? { OR: [{ title: { contains: q, mode: "insensitive" } }, { slug: { contains: slugify(q) || q } }] }
       : undefined,
-    orderBy: { updatedAt: "desc" },
+    // truyện đang ghim lên đầu, mới ghim trước
+    orderBy: [{ pinnedAt: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }],
     select: {
       id: true,
       title: true,
@@ -22,17 +25,20 @@ export default async function AdminStories({ searchParams }: PageProps<"/admin/t
       coverUrl: true,
       status: true,
       views: true,
+      pinnedAt: true,
       updatedAt: true,
       _count: { select: { chapters: true } },
     },
   });
+
+  const pinnedCount = stories.filter((s) => s.pinnedAt).length;
 
   return (
     <div>
       <PageHeader
         icon={BookOpen}
         title="Truyện"
-        description={`${stories.length} truyện${q ? ` khớp “${q}”` : ""}`}
+        description={`${stories.length} truyện${q ? ` khớp “${q}”` : ""}${pinnedCount ? ` · ${pinnedCount} đang đề cử` : ""}`}
         actions={
           <Link href="/admin/truyen/moi" className="btn-son">
             <Plus size={18} /> Thêm truyện
@@ -40,10 +46,20 @@ export default async function AdminStories({ searchParams }: PageProps<"/admin/t
         }
       />
 
-      <form className="relative mb-4 max-w-sm">
-        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-soft" />
-        <input name="q" defaultValue={q} placeholder="Tìm truyện…" className="input !pl-9" aria-label="Tìm truyện" />
-      </form>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <form className="relative w-full max-w-sm">
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-soft" />
+          <input name="q" defaultValue={q} placeholder="Tìm truyện…" className="input !pl-9" aria-label="Tìm truyện" />
+        </form>
+        <p className="flex items-center gap-1.5 text-sm text-ink-soft">
+          <Pin size={14} className="text-son" /> Bấm ghim để đưa truyện lên mục &ldquo;Truyện đề cử&rdquo; trang chủ (hiện {FEATURED_LIMIT} truyện ghim mới nhất).
+        </p>
+      </div>
+      {pinnedCount > FEATURED_LIMIT && (
+        <p className="mb-4 rounded-sm border border-gold/60 bg-gold-light/30 px-3 py-2 text-sm text-ink-soft">
+          Đang ghim {pinnedCount} truyện nhưng trang chủ chỉ hiện {FEATURED_LIMIT} truyện ghim gần nhất. Bỏ ghim bớt truyện cũ nếu muốn.
+        </p>
+      )}
 
       {stories.length === 0 ? (
         <div className="card flex flex-col items-center gap-3 p-10 text-center text-ink-soft">
@@ -60,7 +76,7 @@ export default async function AdminStories({ searchParams }: PageProps<"/admin/t
                 <th className="!text-right">Chương</th>
                 <th className="!text-right">Lượt đọc</th>
                 <th className="!text-right">Cập nhật</th>
-                <th className="w-24" />
+                <th className="w-32" />
               </tr>
             </thead>
             <tbody>
@@ -81,6 +97,11 @@ export default async function AdminStories({ searchParams }: PageProps<"/admin/t
                         <Link href={`/admin/truyen/${s.id}`} className="font-semibold text-ink hover:text-son">
                           {s.title}
                         </Link>
+                        {s.pinnedAt && (
+                          <span className="ml-2 inline-flex items-center gap-0.5 rounded-sm bg-son px-1.5 py-0.5 align-middle text-[10px] font-semibold tracking-wider text-gold-light">
+                            <Pin size={10} /> ĐỀ CỬ
+                          </span>
+                        )}
                         <p className="truncate text-xs text-ink-soft">{s.author || `/truyen/${s.slug}`}</p>
                       </div>
                     </div>
@@ -93,6 +114,16 @@ export default async function AdminStories({ searchParams }: PageProps<"/admin/t
                   <td className="text-right text-ink-soft">{s.updatedAt.toLocaleDateString("vi-VN")}</td>
                   <td>
                     <div className="flex justify-end gap-1">
+                      <form action={togglePin}>
+                        <input type="hidden" name="id" value={s.id} />
+                        <button
+                          className={`icon-btn ${s.pinnedAt ? "!text-son" : ""}`}
+                          title={s.pinnedAt ? "Bỏ ghim đề cử" : "Ghim đề cử"}
+                          aria-label={s.pinnedAt ? `Bỏ ghim ${s.title}` : `Ghim ${s.title} lên đề cử`}
+                        >
+                          {s.pinnedAt ? <PinOff size={16} /> : <Pin size={16} />}
+                        </button>
+                      </form>
                       <Link href={`/admin/truyen/${s.id}`} className="icon-btn" title="Sửa" aria-label={`Sửa ${s.title}`}>
                         <Pencil size={16} />
                       </Link>

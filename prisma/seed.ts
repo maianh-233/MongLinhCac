@@ -1,6 +1,7 @@
 // Dữ liệu mẫu để thử web trên máy: npm run db:seed
 // Nội dung truyện mẫu do dự án tự viết, có thể xóa trong trang admin.
 import "dotenv/config";
+import bcrypt from "bcryptjs";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 
@@ -91,7 +92,87 @@ async function main() {
     });
   }
   await prisma.setting.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } });
+  await seedReaders();
   console.log("Đã tạo dữ liệu mẫu.");
+}
+
+/** Ngày "YYYY-MM-DD" giờ Việt Nam, lùi `daysAgo` ngày. */
+function vnDay(daysAgo: number) {
+  return new Date(Date.now() + 7 * 3_600_000 - daysAgo * 86_400_000).toISOString().slice(0, 10);
+}
+
+// Độc giả mẫu (mật khẩu: docgia123), chấm sao, bình luận, báo lỗi, lượt đọc theo ngày
+async function seedReaders() {
+  const passwordHash = await bcrypt.hash("docgia123", 10);
+  const readers = await Promise.all(
+    [
+      { email: "lan@example.com", name: "Lan Nhi" },
+      { email: "minh@example.com", name: "Minh Khôi" },
+    ].map((r) =>
+      prisma.user.upsert({
+        where: { email: r.email },
+        update: {},
+        create: { ...r, passwordHash, emailVerifiedAt: new Date() },
+      }),
+    ),
+  );
+
+  const all = await prisma.story.findMany({
+    where: { slug: { in: stories.map((s) => s.slug) } },
+    include: { chapters: { orderBy: { number: "asc" }, select: { id: true } } },
+  });
+
+  for (const [si, story] of all.entries()) {
+    // Chấm sao
+    for (const [ri, reader] of readers.entries()) {
+      const stars = 5 - ((si + ri) % 2);
+      await prisma.rating.upsert({
+        where: { storyId_userId: { storyId: story.id, userId: reader.id } },
+        update: {},
+        create: { storyId: story.id, userId: reader.id, stars },
+      });
+    }
+    const agg = await prisma.rating.aggregate({ where: { storyId: story.id }, _sum: { stars: true }, _count: true });
+    await prisma.$executeRaw`UPDATE "Story" SET "ratingSum" = ${agg._sum.stars ?? 0}, "ratingCount" = ${agg._count} WHERE "id" = ${story.id}`;
+
+    // Bình luận: một bình luận chung + một câu trả lời, một bình luận ở chương 1
+    if ((await prisma.comment.count({ where: { storyId: story.id } })) === 0) {
+      const top = await prisma.comment.create({
+        data: { storyId: story.id, userId: readers[0].id, content: "Văn phong nhẹ nhàng quá, mong tác giả ra chương đều nha!" },
+      });
+      await prisma.comment.create({
+        data: { storyId: story.id, userId: readers[1].id, parentId: top.id, content: "Đồng ý, đọc trước khi ngủ rất hợp." },
+      });
+      await prisma.comment.create({
+        data: { storyId: story.id, chapterId: story.chapters[0].id, userId: readers[1].id, content: "Mở đầu cuốn ghê." },
+      });
+    }
+
+    // Lượt đọc theo ngày trong 30 ngày gần nhất
+    for (let d = 0; d < 30; d++) {
+      const date = vnDay(d);
+      const views = ((si + 3) * (d + 7) * 13) % 90 + 10;
+      await prisma.storyDailyStat.upsert({
+        where: { storyId_date: { storyId: story.id, date } },
+        update: {},
+        create: { storyId: story.id, date, views },
+      });
+    }
+  }
+
+  // Một báo lỗi mẫu đang chờ xử lý
+  const firstChapter = all[0]?.chapters[1];
+  if (firstChapter && (await prisma.chapterReport.count()) === 0) {
+    await prisma.chapterReport.create({
+      data: {
+        chapterId: firstChapter.id,
+        userId: readers[0].id,
+        reason: "TYPO",
+        note: "Đoạn cuối hình như gõ nhầm chữ.",
+        ipHash: "seed",
+      },
+    });
+  }
 }
 
 main()

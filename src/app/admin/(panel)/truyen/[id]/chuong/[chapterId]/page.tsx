@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Eye, FilePen, Trash2 } from "lucide-react";
+import { ArrowLeft, Clapperboard, Eye, FilePen, Flag, Trash2 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { chapterPath } from "@/lib/text";
+import { REPORT_REASONS } from "@/lib/reports";
 import { ChapterForm } from "@/components/admin/ChapterForm";
 import { ConfirmButton } from "@/components/admin/FormBits";
 import { PageHeader } from "@/components/admin/PageHeader";
@@ -18,6 +19,11 @@ export default async function EditChapterPage({ params }: PageProps<"/admin/truy
     include: { story: { select: { title: true, slug: true } } },
   });
   if (!chapter) notFound();
+  const reports = await prisma.chapterReport.findMany({
+    where: { chapterId, status: "OPEN" },
+    orderBy: { id: "asc" },
+    select: { id: true, reason: true, note: true },
+  });
 
   return (
     <div className="max-w-4xl space-y-4">
@@ -30,6 +36,9 @@ export default async function EditChapterPage({ params }: PageProps<"/admin/truy
         description={`${chapter.views.toLocaleString("vi-VN")} lượt đọc`}
         actions={
           <>
+            <Link href={`/admin/truyen/${storyId}/chuong/${chapter.id}/video`} className="btn-ghost">
+              <Clapperboard size={16} /> Tạo video
+            </Link>
             <Link href={chapterPath(chapter.story.slug, chapter.number)} target="_blank" className="btn-ghost">
               <Eye size={16} /> Xem
             </Link>
@@ -43,6 +52,22 @@ export default async function EditChapterPage({ params }: PageProps<"/admin/truy
           </>
         }
       />
+      {reports.length > 0 && (
+        <div className="card border-son/40 bg-son/5 p-4 text-sm">
+          <p className="flex items-center gap-2 font-semibold text-son-dark">
+            <Flag size={16} /> Độc giả đang báo {reports.length} lỗi ở chương này
+          </p>
+          <ul className="mt-2 list-disc space-y-0.5 pl-5">
+            {reports.map((r) => (
+              <li key={r.id}>
+                <strong>{REPORT_REASONS[r.reason]}</strong>
+                {r.note && <span className="whitespace-pre-line">: {r.note}</span>}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-ink-soft">Lưu chương xong, các báo lỗi này sẽ tự được đánh dấu đã xử lý.</p>
+        </div>
+      )}
       <ChapterForm storyId={storyId} chapter={chapter} />
     </div>
   );

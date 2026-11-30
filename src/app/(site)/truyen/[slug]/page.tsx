@@ -2,9 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/reader-auth";
 import { STATUS_LABEL, chapterPath, toParagraphs } from "@/lib/text";
 import { StoryCover } from "@/components/StoryCover";
 import { ContinueReading } from "@/components/ContinueReading";
+import { StarRating } from "@/components/StarRating";
+import { CommentSection } from "@/components/comments/CommentSection";
+import { countStoryComments } from "@/lib/comments";
+import { getRelatedStories } from "@/lib/related";
+import { RelatedStories } from "@/components/RelatedStories";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +42,8 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/tr
   const total = story._count.chapters;
   const pages = Math.max(1, Math.ceil(total / PER_PAGE));
   const page = Math.min(pages, Math.max(1, Number(sp.trang) || 1));
-  const [chapters, first] = await Promise.all([
+  const user = await getCurrentUser();
+  const [chapters, first, myRating, commentCount, related] = await Promise.all([
     prisma.chapter.findMany({
       where: { storyId: story.id },
       orderBy: { number: "asc" },
@@ -45,10 +52,24 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/tr
       select: { number: true, title: true },
     }),
     prisma.chapter.findFirst({ where: { storyId: story.id }, orderBy: { number: "asc" }, select: { number: true } }),
+    user
+      ? prisma.rating.findUnique({
+          where: { storyId_userId: { storyId: story.id, userId: user.id } },
+          select: { stars: true },
+        })
+      : null,
+    countStoryComments(story.id),
+    getRelatedStories(story, 6),
   ]);
+  const storyPath = `/truyen/${story.slug}`;
 
   return (
     <div className="space-y-10">
+      <script
+        type="application/ld+json"
+        // Thoát "<" để nội dung truyện không đóng được thẻ <script>
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(storyJsonLd(story, storyPath)).replace(/</g, "\\u003c") }}
+      />
       <section className="frame grid gap-6 p-5 sm:grid-cols-[200px_1fr] sm:p-8">
         <StoryCover title={story.title} coverUrl={story.coverUrl} className="mx-auto w-44 sm:w-full" />
         <div>
@@ -67,6 +88,19 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/tr
             <dt className="text-ink-soft">Lượt đọc</dt>
             <dd>{story.views.toLocaleString("vi-VN")}</dd>
           </dl>
+          <StarRating
+            storyId={story.id}
+            sum={story.ratingSum}
+            count={story.ratingCount}
+            mine={myRating?.stars ?? 0}
+            loggedIn={!!user?.verified}
+            loginHref={`/dang-nhap?tiep=${encodeURIComponent(storyPath)}`}
+          >
+            <a href="#binh-luan" className="text-sm text-ink-soft hover:text-son" title="Số bình luận (cả các chương)">
+              <span aria-hidden>💬</span> {commentCount.toLocaleString("vi-VN")}
+              <span className="sr-only"> bình luận</span>
+            </a>
+          </StarRating>
           {story.genres.length > 0 && (
             <div className="mt-4 flex flex-wrap gap-2">
               {story.genres.map((g) => (
@@ -134,6 +168,38 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/tr
           </nav>
         )}
       </section>
+
+      <RelatedStories stories={related} />
+
+      <CommentSection storyId={story.id} chapterId={null} path={storyPath} />
     </div>
   );
+}
+
+/** Dữ liệu có cấu trúc cho Google (schema.org Book), có điểm sao khi đã có người chấm. */
+function storyJsonLd(
+  story: NonNullable<Awaited<ReturnType<typeof getStory>>>,
+  path: string,
+) {
+  const base = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+  return {
+    "@context": "https://schema.org",
+    "@type": "Book",
+    name: story.title,
+    url: new URL(path, base).toString(),
+    ...(story.author && { author: { "@type": "Person", name: story.author } }),
+    ...(story.coverUrl && { image: new URL(story.coverUrl, base).toString() }),
+    ...(story.description && { description: story.description.slice(0, 300) }),
+    ...(story.genres.length > 0 && { genre: story.genres }),
+    inLanguage: "vi",
+    ...(story.ratingCount > 0 && {
+      aggregateRating: {
+        "@type": "AggregateRating",
+        ratingValue: Math.round((story.ratingSum / story.ratingCount) * 10) / 10,
+        ratingCount: story.ratingCount,
+        bestRating: 5,
+        worstRating: 1,
+      },
+    }),
+  };
 }

@@ -13,33 +13,44 @@ enum StoryStatus {
 }
 
 model Story {
-  id          Int         @id @default(autoincrement())
+  id          Int              @id @default(autoincrement())
   title       String
-  slug        String      @unique
-  author      String      @default("")
-  coverUrl    String      @default("")
-  description String      @default("")
+  slug        String           @unique
+  author      String           @default("")
+  coverUrl    String           @default("")
+  description String           @default("")
   genres      String[]
-  status      StoryStatus @default(ONGOING)
-  views       Int         @default(0)
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  status      StoryStatus      @default(ONGOING)
+  views       Int              @default(0)
+  /// Thời điểm ghim lên mục "Truyện đề cử" (null = không ghim)
+  pinnedAt    DateTime?
+  /// Tổng số sao và số lượt chấm, lưu sẵn để thẻ truyện không phải tính lại
+  ratingSum   Int              @default(0)
+  ratingCount Int              @default(0)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
   chapters    Chapter[]
   posts       PostSchedule[]
+  ratings     Rating[]
+  comments    Comment[]
+  dailyStats  StoryDailyStat[]
 
   @@index([updatedAt])
+  @@index([pinnedAt])
 }
 
 model Chapter {
-  id        Int      @id @default(autoincrement())
+  id        Int             @id @default(autoincrement())
   storyId   Int
-  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  story     Story           @relation(fields: [storyId], references: [id], onDelete: Cascade)
   number    Int
-  title     String   @default("")
+  title     String          @default("")
   content   String
-  views     Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  views     Int             @default(0)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  comments  Comment[]
+  reports   ChapterReport[]
 
   @@unique([storyId, number])
 }
@@ -69,15 +80,34 @@ model Setting {
   freeChapters Int     @default(0)
   /// Bấm link xong thì chương được mở khóa trong bao nhiêu giờ
   unlockHours  Int     @default(24)
+
+  /// Thông báo chạy trên đầu trang độc giả
+  noticeEnabled Boolean @default(false)
+  noticeText    String  @default("")
+  /// Bấm vào thông báo thì mở link này (để trống = không có link)
+  noticeUrl     String  @default("")
+
+  /// Giao diện ngày lễ do admin tự bật, "" = không trang trí
+  festival         String  @default("")
+  /// Lời chúc riêng, "" = dùng câu mặc định của ngày lễ
+  festivalGreeting String  @default("")
+  /// Hiệu ứng hoa/sao rơi
+  festivalEffects  Boolean @default(true)
+
+  /// Từ cấm trong bình luận, mỗi dòng một từ
+  bannedWords String @default("")
 }
 
-/// Ghi lại lần đăng nhập sai để chống dò mật khẩu
+/// Ghi lại thao tác cần giới hạn theo IP: đăng nhập sai, gửi OTP, báo lỗi...
 model LoginAttempt {
   id        Int      @id @default(autoincrement())
+  /// "admin" | "reader" | "otp" | "report"
+  scope     String   @default("admin")
   ip        String
   createdAt DateTime @default(now())
 
-  @@index([ip, createdAt])
+  @@index([scope, ip, createdAt])
+  @@index([createdAt])
 }
 
 enum Platform {
@@ -108,4 +138,136 @@ model PostSchedule {
   createdAt   DateTime   @default(now())
 
   @@index([postedAt, scheduledAt])
+}
+
+// ───────────────────────── Độc giả ─────────────────────────
+
+/// Tài khoản độc giả
+model User {
+  id              Int             @id @default(autoincrement())
+  /// Luôn lưu chữ thường, đã trim
+  email           String          @unique
+  /// Tên hiển thị 2–30 ký tự. Không bao giờ hiện email ra ngoài
+  name            String
+  passwordHash    String
+  /// null = chưa nhập OTP xác minh
+  emailVerifiedAt DateTime?
+  /// Admin khóa tài khoản
+  lockedAt        DateTime?
+  /// Tăng lên khi đổi mật khẩu / đăng xuất mọi nơi / bị khóa -> JWT cũ hết hiệu lực
+  sessionVersion  Int             @default(0)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  ratings         Rating[]
+  comments        Comment[]
+  reports         ChapterReport[]
+
+  @@index([createdAt])
+}
+
+enum OtpPurpose {
+  VERIFY
+  RESET
+}
+
+/// Mã OTP 6 số gửi qua email
+model EmailOtp {
+  id        Int        @id @default(autoincrement())
+  email     String
+  purpose   OtpPurpose
+  /// sha256(mã + SESSION_SECRET), không lưu mã gốc
+  codeHash  String
+  attempts  Int        @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime   @default(now())
+
+  @@index([email, purpose, createdAt])
+}
+
+/// Mỗi tài khoản chấm một lần cho mỗi truyện, chấm lại thì đổi số sao
+model Rating {
+  id        Int      @id @default(autoincrement())
+  storyId   Int
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 1..5
+  stars     Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([storyId, userId])
+  @@index([userId])
+}
+
+/// Bình luận: chapterId = null là bình luận chung của truyện. Trả lời được 1 cấp.
+model Comment {
+  id        Int       @id @default(autoincrement())
+  storyId   Int
+  story     Story     @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  chapterId Int?
+  chapter   Chapter?  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parentId  Int?
+  parent    Comment?  @relation("Replies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   Comment[] @relation("Replies")
+  /// 1–1000 ký tự
+  content   String
+  /// Admin ẩn
+  hiddenAt  DateTime?
+  /// Người viết tự xóa
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([storyId, chapterId, parentId, createdAt])
+  @@index([parentId])
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+/// Lượt đọc theo ngày của từng truyện (DailyStat chỉ đếm cho cả web)
+model StoryDailyStat {
+  storyId Int
+  story   Story  @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  /// "YYYY-MM-DD" giờ Việt Nam, giống DailyStat
+  date    String
+  views   Int    @default(0)
+
+  @@id([storyId, date])
+  @@index([date])
+}
+
+enum ReportReason {
+  MISSING_TEXT
+  WRONG_CONTENT
+  TYPO
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+}
+
+/// Độc giả báo chương lỗi
+model ChapterReport {
+  id         Int          @id @default(autoincrement())
+  chapterId  Int
+  chapter    Chapter      @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  /// Có khi người báo đã đăng nhập
+  userId     Int?
+  user       User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  reason     ReportReason
+  /// Tối đa 500 ký tự
+  note       String       @default("")
+  ipHash     String
+  status     ReportStatus @default(OPEN)
+  createdAt  DateTime     @default(now())
+  resolvedAt DateTime?
+
+  @@index([status, createdAt])
+  @@index([chapterId, ipHash, createdAt])
 }

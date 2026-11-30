@@ -8,6 +8,8 @@ import { getVoiceByUri, useVietnameseVoiceName } from "@/hooks/useVietnameseVoic
 import { toSpeechChunks } from "@/lib/text";
 import { ShopeeGate } from "./ShopeeGate";
 import { AudioBar } from "./AudioBar";
+import { ReportButton } from "./ReportButton";
+import { TocDrawer } from "./TocDrawer";
 
 export type ChapterReaderProps = {
   story: { slug: string; title: string };
@@ -20,6 +22,8 @@ export type ChapterReaderProps = {
   unlockHours: number;
   /** đến từ chương trước đang nghe dở -> tự phát tiếp */
   autoplay: boolean;
+  /** Hiện bên dưới chương, trên thanh nghe audio (khung bình luận) */
+  children?: React.ReactNode;
 };
 
 type Theme = "paper" | "light" | "night";
@@ -28,7 +32,51 @@ const THEMES: { id: Theme; label: string }[] = [
   { id: "light", label: "Trắng" },
   { id: "night", label: "Đêm" },
 ];
-const DEFAULT_READER = { size: 19, theme: "paper" as Theme };
+type Font = "serif" | "sans";
+const FONTS: { id: Font; label: string }[] = [
+  { id: "serif", label: "Có chân" },
+  { id: "sans", label: "Không chân" },
+];
+
+const LEADINGS = [
+  { id: 1.6, label: "Sát" },
+  { id: 1.9, label: "Vừa" },
+  { id: 2.2, label: "Thoáng" },
+] as const;
+type Leading = (typeof LEADINGS)[number]["id"];
+
+type Width = "narrow" | "medium" | "wide";
+const WIDTHS: { id: Width; label: string; className: string }[] = [
+  { id: "narrow", label: "Hẹp", className: "max-w-2xl" },
+  { id: "medium", label: "Vừa", className: "max-w-3xl" },
+  { id: "wide", label: "Rộng", className: "max-w-5xl" },
+];
+
+type ReaderPrefs = { size: number; theme: Theme; font: Font; leading: Leading; width: Width };
+const DEFAULT_READER: ReaderPrefs = { size: 19, theme: "paper", font: "serif", leading: 1.9, width: "medium" };
+const MIN_SIZE = 14;
+const MAX_SIZE = 30;
+
+/** Đọc cài đặt đã lưu; ô nào thiếu hoặc giá trị lạ thì dùng mặc định. */
+function parseReader(raw: string | null | undefined): ReaderPrefs {
+  let v: Record<string, unknown> = {};
+  try {
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === "object") v = parsed;
+  } catch {
+    /* dùng mặc định */
+  }
+  const size = typeof v.size === "number" && v.size >= MIN_SIZE && v.size <= MAX_SIZE ? Math.round(v.size) : DEFAULT_READER.size;
+  const pick = <T,>(value: unknown, options: readonly { id: T }[], fallback: T) =>
+    options.some((o) => o.id === value) ? (value as T) : fallback;
+  return {
+    size,
+    theme: pick(v.theme, THEMES, DEFAULT_READER.theme),
+    font: pick(v.font, FONTS, DEFAULT_READER.font),
+    leading: pick(v.leading, LEADINGS, DEFAULT_READER.leading),
+    width: pick(v.width, WIDTHS, DEFAULT_READER.width),
+  };
+}
 
 function isFresh(stamp: string | null | undefined, hours: number) {
   const t = Number(stamp);
@@ -57,15 +105,10 @@ export function ChapterReader(props: ChapterReaderProps) {
 
   // ── Cài đặt đọc ──────────────────────────────────────
   const readerRaw = useStorage(storageKeys.reader);
-  const reader = useMemo(() => {
-    try {
-      return { ...DEFAULT_READER, ...(readerRaw ? JSON.parse(readerRaw) : {}) } as typeof DEFAULT_READER;
-    } catch {
-      return DEFAULT_READER;
-    }
-  }, [readerRaw]);
-  const setReader = (patch: Partial<typeof DEFAULT_READER>) =>
+  const reader = useMemo(() => parseReader(readerRaw), [readerRaw]);
+  const setReader = (patch: Partial<ReaderPrefs>) =>
     writeStorage(storageKeys.reader, JSON.stringify({ ...reader, ...patch }));
+  const widthClass = WIDTHS.find((w) => w.id === reader.width)?.className ?? "max-w-3xl";
 
   const rateRaw = useStorage(storageKeys.rate);
   const rate = Number(rateRaw) || 1;
@@ -193,6 +236,10 @@ export function ChapterReader(props: ChapterReaderProps) {
     if (playing) speakFrom(index, r);
   };
 
+  // ── Mục lục ──────────────────────────────────────────
+  const [tocOpen, setTocOpen] = useState(false);
+  const openToc = () => setTocOpen(true);
+
   const locked = lockState !== "unlocked";
   const heading = `Chương ${chapter.number}${chapter.title ? `: ${chapter.title}` : ""}`;
 
@@ -208,25 +255,30 @@ export function ChapterReader(props: ChapterReaderProps) {
         </Link>
       </nav>
 
-      <article className={`frame reader-theme-${reader.theme} mx-auto max-w-3xl px-5 py-8 sm:px-12 sm:py-12`}>
+      <article
+        className={`frame reader-theme-${reader.theme} mx-auto ${widthClass} px-5 py-8 transition-[max-width] duration-300 sm:px-12 sm:py-12`}
+      >
         <header className="mb-8 text-center">
           <p className="font-serif text-sm tracking-widest text-gold-dark">{story.title}</p>
           <h1 className="mt-2 font-serif text-2xl font-bold text-son sm:text-3xl">{heading}</h1>
           <div className="mx-auto mt-4 h-px w-40 bg-gradient-to-r from-transparent via-gold to-transparent" />
         </header>
 
-        <Toolbar
-          size={reader.size}
-          theme={reader.theme}
-          onSize={(size) => setReader({ size })}
-          onTheme={(theme) => setReader({ theme })}
+        <ReaderSettings
+          prefs={reader}
+          onChange={setReader}
+          onReset={() => writeStorage(storageKeys.reader, JSON.stringify(DEFAULT_READER))}
         />
 
-        <ChapterNav prevHref={prevHref} nextHref={nextHref} storySlug={story.slug} />
+        <ChapterNav prevHref={prevHref} nextHref={nextHref} onToc={openToc} />
 
         <div
           className={`reader relative mt-8 transition-[filter] ${locked ? "pointer-events-none select-none blur-[6px]" : ""}`}
-          style={{ fontSize: reader.size }}
+          style={{
+            fontSize: reader.size,
+            lineHeight: reader.leading,
+            fontFamily: reader.font === "sans" ? "var(--font-sans)" : "var(--font-serif)",
+          }}
           aria-hidden={locked}
         >
           {paragraphs.map((p, i) => (
@@ -240,9 +292,22 @@ export function ChapterReader(props: ChapterReaderProps) {
           ❖ ❖ ❖
         </div>
         <div className="mt-6">
-          <ChapterNav prevHref={prevHref} nextHref={nextHref} storySlug={story.slug} />
+          <ChapterNav prevHref={prevHref} nextHref={nextHref} onToc={openToc} />
+        </div>
+        <div className="mt-8">
+          <ReportButton chapterId={chapter.id} chapterLabel={`chương ${chapter.number}`} />
         </div>
       </article>
+
+      {props.children && <div className="mx-auto mt-12 max-w-3xl">{props.children}</div>}
+
+      <TocDrawer
+        storySlug={story.slug}
+        storyTitle={story.title}
+        current={chapter.number}
+        open={tocOpen}
+        onClose={() => setTocOpen(false)}
+      />
 
       {lockState === "locked" && gate && (
         <ShopeeGate url={gate.url} chapterLabel={`Chương ${chapter.number}`} onUnlock={handleUnlock} />
@@ -268,48 +333,144 @@ export function ChapterReader(props: ChapterReaderProps) {
   );
 }
 
-function Toolbar(props: {
-  size: number;
-  theme: Theme;
-  onSize: (n: number) => void;
-  onTheme: (t: Theme) => void;
-}) {
-  const btn = "h-8 min-w-8 rounded-sm border border-gold/60 px-2 text-sm hover:border-son";
+const BTN = "h-8 min-w-8 rounded-sm border border-gold/60 px-2.5 text-sm hover:border-son";
+const BTN_ON = "border-son bg-son text-gold-light";
+
+/** Nút bấm "Aa" mở bảng tùy chỉnh: cỡ chữ, nền, font, giãn dòng, độ rộng. */
+function ReaderSettings(props: { prefs: ReaderPrefs; onChange: (p: Partial<ReaderPrefs>) => void; onReset: () => void }) {
+  const { prefs, onChange } = props;
+  const [open, setOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      toggleRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  const isDefault = JSON.stringify(prefs) === JSON.stringify(DEFAULT_READER);
+
   return (
-    <div className="mb-6 flex flex-wrap items-center justify-center gap-2 text-sm">
-      <span className="opacity-70">Cỡ chữ</span>
-      <button className={btn} onClick={() => props.onSize(Math.max(14, props.size - 1))} aria-label="Giảm cỡ chữ">
-        A−
-      </button>
-      <span className="w-6 text-center tabular-nums">{props.size}</span>
-      <button className={btn} onClick={() => props.onSize(Math.min(30, props.size + 1))} aria-label="Tăng cỡ chữ">
-        A+
-      </button>
-      <span className="ml-3 opacity-70">Nền</span>
-      {THEMES.map((t) => (
+    <div className="mb-6 text-sm">
+      <div className="flex justify-center">
         <button
-          key={t.id}
-          className={`${btn} ${props.theme === t.id ? "border-son bg-son text-gold-light" : ""}`}
-          onClick={() => props.onTheme(t.id)}
-          aria-pressed={props.theme === t.id}
+          ref={toggleRef}
+          type="button"
+          className={`${BTN} inline-flex items-center gap-2 ${open ? BTN_ON : ""}`}
+          aria-expanded={open}
+          aria-controls="reader-settings"
+          onClick={() => setOpen((o) => !o)}
         >
-          {t.label}
+          <span className="font-serif text-base leading-none" aria-hidden>
+            Aa
+          </span>
+          Tùy chỉnh đọc
         </button>
-      ))}
+      </div>
+
+      {open && (
+        <div
+          id="reader-settings"
+          role="group"
+          aria-label="Tùy chỉnh đọc"
+          className="mx-auto mt-3 max-w-md space-y-3 rounded-md border border-gold/40 p-4"
+        >
+          <Row label="Cỡ chữ">
+            <button
+              type="button"
+              className={BTN}
+              onClick={() => onChange({ size: Math.max(MIN_SIZE, prefs.size - 1) })}
+              disabled={prefs.size <= MIN_SIZE}
+              aria-label="Giảm cỡ chữ"
+            >
+              A−
+            </button>
+            <span className="w-7 text-center tabular-nums" aria-live="polite">
+              {prefs.size}
+            </span>
+            <button
+              type="button"
+              className={BTN}
+              onClick={() => onChange({ size: Math.min(MAX_SIZE, prefs.size + 1) })}
+              disabled={prefs.size >= MAX_SIZE}
+              aria-label="Tăng cỡ chữ"
+            >
+              A+
+            </button>
+          </Row>
+          <Choice label="Nền" options={THEMES} value={prefs.theme} onPick={(theme) => onChange({ theme })} />
+          <Choice
+            label="Kiểu chữ"
+            options={FONTS}
+            value={prefs.font}
+            onPick={(font) => onChange({ font })}
+            optionClass={(id) => (id === "serif" ? "font-serif" : "font-sans")}
+          />
+          <Choice label="Giãn dòng" options={LEADINGS} value={prefs.leading} onPick={(leading) => onChange({ leading })} />
+          {/* Trên điện thoại cột chữ luôn full màn hình nên ẩn mục này */}
+          <div className="hidden sm:block">
+            <Choice label="Độ rộng" options={WIDTHS} value={prefs.width} onPick={(width) => onChange({ width })} />
+          </div>
+          <div className="flex justify-end border-t border-gold/30 pt-3">
+            <button type="button" className="text-xs underline opacity-70 hover:opacity-100 disabled:no-underline disabled:opacity-40" onClick={props.onReset} disabled={isDefault}>
+              Về mặc định
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function ChapterNav({ prevHref, nextHref, storySlug }: { prevHref: string | null; nextHref: string | null; storySlug: string }) {
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="w-20 shrink-0 opacity-70">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+function Choice<T extends string | number>(props: {
+  label: string;
+  options: readonly { id: T; label: string }[];
+  value: T;
+  onPick: (v: T) => void;
+  optionClass?: (id: T) => string;
+}) {
+  return (
+    <Row label={props.label}>
+      {props.options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          className={`${BTN} ${props.optionClass?.(o.id) ?? ""} ${props.value === o.id ? BTN_ON : ""}`}
+          onClick={() => props.onPick(o.id)}
+          aria-pressed={props.value === o.id}
+        >
+          {o.label}
+        </button>
+      ))}
+    </Row>
+  );
+}
+
+function ChapterNav({ prevHref, nextHref, onToc }: { prevHref: string | null; nextHref: string | null; onToc: () => void }) {
   return (
     <div className="flex items-center justify-center gap-2">
       <Link href={prevHref ?? "#"} className="btn-ghost" aria-disabled={!prevHref}>
         ‹ <span className="sm:hidden">Trước</span>
         <span className="hidden sm:inline">Chương trước</span>
       </Link>
-      <Link href={`/truyen/${storySlug}#muc-luc`} className="btn-ghost" aria-label="Mục lục">
-        ☰
-      </Link>
+      <button type="button" className="btn-ghost" onClick={onToc} aria-haspopup="dialog">
+        ☰ <span className="hidden sm:inline">Mục lục</span>
+        <span className="sr-only sm:hidden">Mục lục</span>
+      </button>
       <Link href={nextHref ?? "#"} className="btn-ghost" aria-disabled={!nextHref}>
         <span className="sm:hidden">Sau</span>
         <span className="hidden sm:inline">Chương sau</span> ›

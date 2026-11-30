@@ -15,12 +15,13 @@ export const metadata: Metadata = { title: "Quản trị", robots: { index: fals
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const session = await requireAdmin();
   const now = new Date();
-  const [dueCount, upcoming] = await Promise.all([
+  const [dueCount, upcoming, reportCount] = await Promise.all([
     prisma.postSchedule.count({ where: { postedAt: null, scheduledAt: { lte: now } } }),
     prisma.postSchedule.findMany({
       where: { postedAt: null, scheduledAt: { gt: now, lte: new Date(now.getTime() + 86_400_000) } },
       select: { id: true, platform: true, scheduledAt: true, story: { select: { title: true } } },
     }),
+    prisma.chapterReport.count({ where: { status: "OPEN" } }),
   ]);
   return (
     <div className="flex flex-1 flex-col md:flex-row">
@@ -48,7 +49,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           </div>
           <div className="pattern-meander -mx-5 hidden opacity-60 md:block" aria-hidden />
 
-          <AdminNav dueCount={dueCount} />
+          <AdminNav dueCount={dueCount} reportCount={reportCount} />
 
           <div className="mt-auto hidden space-y-1 border-t border-gold/25 pt-4 md:block">
             <Link

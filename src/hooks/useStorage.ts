@@ -41,7 +41,11 @@ export function writeStorage(key: string, value: string) {
 
 export const storageKeys = {
   unlock: (chapterId: number) => `mlc:unlock:${chapterId}`,
+  /** Đã báo lỗi chương này (để nút đổi thành "Đã báo lỗi, cảm ơn bạn") */
+  reported: (chapterId: number) => `mlc:reported:${chapterId}`,
   progress: (slug: string) => `mlc:progress:${slug}`,
   reader: "mlc:reader",
   rate: "mlc:rate",
+  noticeHidden: "mlc:notice-hidden",
+  videoDomain: "mlc:video-domain",
 };

@@ -61,3 +61,12 @@ export function chapterPath(slug: string, number: number) {
 }
 
 export const STATUS_LABEL = { ONGOING: "Đang ra", COMPLETED: "Hoàn thành" } as const;
+
+/** Thẻ truyện chỉ hiện điểm sao khi có từ ngần này lượt chấm (ít quá thì điểm không đáng tin). */
+export const MIN_RATINGS_ON_CARD = 3;
+
+/** Điểm trung bình kiểu Việt Nam, một chữ số thập phân: "4,6". Chưa ai chấm thì trả null. */
+export function formatRating(sum: number, count: number) {
+  if (count <= 0) return null;
+  return (sum / count).toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}

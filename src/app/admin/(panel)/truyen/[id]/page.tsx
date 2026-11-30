@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CalendarPlus, Eye, FileText, Pencil, Plus, ScrollText, Trash2 } from "lucide-react";
+import { ArrowLeft, CalendarPlus, Clapperboard, Eye, FileText, Pencil, Pin, PinOff, Plus, ScrollText, Trash2 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { chapterPath } from "@/lib/text";
 import { StoryForm } from "@/components/admin/StoryForm";
 import { ConfirmButton } from "@/components/admin/FormBits";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
-import { deleteStory } from "@/app/admin/actions";
+import { deleteStory, togglePin } from "@/app/admin/actions";
 
 export default async function EditStoryPage({ params }: PageProps<"/admin/truyen/[id]">) {
   const id = Number((await params).id);
@@ -35,6 +35,20 @@ export default async function EditStoryPage({ params }: PageProps<"/admin/truyen
         }
         actions={
           <>
+            <form action={togglePin}>
+              <input type="hidden" name="id" value={story.id} />
+              <button className={`btn-ghost ${story.pinnedAt ? "!border-son !bg-son/10" : ""}`} title="Truyện ghim hiện ở mục “Truyện đề cử” trang chủ">
+                {story.pinnedAt ? (
+                  <>
+                    <PinOff size={16} /> Bỏ ghim đề cử
+                  </>
+                ) : (
+                  <>
+                    <Pin size={16} /> Ghim đề cử
+                  </>
+                )}
+              </button>
+            </form>
             <Link href={`/admin/lich-dang/moi?truyen=${story.id}`} className="btn-ghost">
               <CalendarPlus size={16} /> Lên lịch đăng
             </Link>
@@ -75,7 +89,7 @@ export default async function EditStoryPage({ params }: PageProps<"/admin/truyen
                   <tr>
                     <th>Chương</th>
                     <th className="!text-right">Lượt đọc</th>
-                    <th className="w-24" />
+                    <th className="w-32" />
                   </tr>
                 </thead>
                 <tbody>
@@ -92,6 +106,9 @@ export default async function EditStoryPage({ params }: PageProps<"/admin/truyen
                         <div className="flex justify-end gap-1">
                           <Link href={`/admin/truyen/${story.id}/chuong/${c.id}`} className="icon-btn" title="Sửa" aria-label={`Sửa chương ${c.number}`}>
                             <Pencil size={16} />
+                          </Link>
+                          <Link href={`/admin/truyen/${story.id}/chuong/${c.id}/video`} className="icon-btn" title="Tạo video TikTok" aria-label={`Tạo video chương ${c.number}`}>
+                            <Clapperboard size={16} />
                           </Link>
                           <Link href={chapterPath(story.slug, c.number)} target="_blank" className="icon-btn" title="Xem" aria-label={`Xem chương ${c.number}`}>
                             <Eye size={16} />

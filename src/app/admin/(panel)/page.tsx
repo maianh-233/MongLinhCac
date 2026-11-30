@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlertTriangle, BookOpen, CalendarClock, Eye, FileText, LayoutDashboard, MousePointerClick, Plus, TrendingUp } from "lucide-react";
+import { AlertTriangle, BookOpen, CalendarClock, Eye, FileText, Flag, LayoutDashboard, MessageSquare, MousePointerClick, Plus, TrendingUp } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { getSettings } from "@/lib/settings";
 import { vnDate } from "@/lib/text";
@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/admin/PageHeader";
 import { ViewsChart } from "@/components/admin/ViewsChart";
 import { PlatformIcon } from "@/components/admin/PlatformBadge";
 import { PLATFORMS, formatVnDateTime } from "@/lib/schedule";
+import { REPORT_REASONS } from "@/lib/reports";
 
 /** Thời điểm hiện tại (trang luôn render lại mỗi lần mở) */
 function currentTime() {
@@ -17,8 +18,12 @@ function daysAgo(n: number) {
   return vnDate(new Date(Date.now() - n * 86_400_000));
 }
 
+const commentTimeFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", timeStyle: "short", dateStyle: "short" });
+
 export default async function Dashboard() {
-  const [storyCount, chapterCount, viewSum, clickSum, activeLinks, settings, recent, topStories, nextPosts] = await Promise.all([
+  // 0 giờ hôm nay theo giờ Việt Nam
+  const todayStart = new Date(`${vnDate()}T00:00:00+07:00`);
+  const [storyCount, chapterCount, viewSum, clickSum, activeLinks, settings, recent, topStories, nextPosts, commentsToday, latestComments, openReports, latestReports] = await Promise.all([
     prisma.story.count(),
     prisma.chapter.count(),
     prisma.story.aggregate({ _sum: { views: true } }),
@@ -32,6 +37,34 @@ export default async function Dashboard() {
       orderBy: { scheduledAt: "asc" },
       take: 4,
       select: { id: true, platform: true, scheduledAt: true, story: { select: { title: true } } },
+    }),
+    prisma.comment.count({ where: { createdAt: { gte: todayStart } } }),
+    prisma.comment.findMany({
+      orderBy: { id: "desc" },
+      take: 5,
+      select: {
+        id: true,
+        content: true,
+        createdAt: true,
+        hiddenAt: true,
+        deletedAt: true,
+        user: { select: { name: true } },
+        story: { select: { title: true } },
+        chapter: { select: { number: true } },
+      },
+    }),
+    prisma.chapterReport.count({ where: { status: "OPEN" } }),
+    prisma.chapterReport.findMany({
+      where: { status: "OPEN" },
+      orderBy: { id: "desc" },
+      take: 5,
+      select: {
+        id: true,
+        reason: true,
+        note: true,
+        createdAt: true,
+        chapter: { select: { id: true, number: true, story: { select: { id: true, title: true } } } },
+      },
     }),
   ]);
   const nowMs = currentTime();
@@ -177,6 +210,69 @@ export default async function Dashboard() {
                 </li>
               );
             })}
+          </ul>
+        )}
+      </section>
+
+      {openReports > 0 && (
+        <section className="card border-son/40 p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="flex items-center gap-2 font-serif text-lg font-bold text-son-dark">
+              <Flag size={18} className="text-son" /> Báo lỗi mới
+              <span className="rounded-full bg-son px-2 py-0.5 font-sans text-xs font-semibold text-gold-light">
+                {openReports} chưa xử lý
+              </span>
+            </h2>
+            <Link href="/admin/bao-loi" className="text-sm font-medium text-son hover:underline">
+              Xem tất cả ›
+            </Link>
+          </div>
+          <ul className="divide-y divide-gold/30">
+            {latestReports.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-2.5 text-sm">
+                <span className="min-w-0">
+                  <Link href={`/admin/truyen/${r.chapter.story.id}/chuong/${r.chapter.id}`} className="font-semibold hover:text-son">
+                    {r.chapter.story.title} · Chương {r.chapter.number}
+                  </Link>
+                  <span className="text-ink-soft">
+                    {" · "}
+                    {REPORT_REASONS[r.reason]}
+                    {r.note && `: ${r.note.length > 80 ? `${r.note.slice(0, 80)}…` : r.note}`}
+                  </span>
+                </span>
+                <span className="shrink-0 text-xs text-ink-soft">{commentTimeFmt.format(r.createdAt)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="card p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 font-serif text-lg font-bold text-son-dark">
+            <MessageSquare size={18} className="text-son" /> Bình luận mới
+            <span className="rounded-full bg-gold/20 px-2 py-0.5 font-sans text-xs font-semibold text-gold-dark">
+              Hôm nay: {commentsToday.toLocaleString("vi-VN")}
+            </span>
+          </h2>
+          <Link href="/admin/binh-luan" className="text-sm font-medium text-son hover:underline">
+            Xem tất cả ›
+          </Link>
+        </div>
+        {latestComments.length === 0 ? (
+          <p className="text-sm text-ink-soft">Chưa có bình luận nào.</p>
+        ) : (
+          <ul className="divide-y divide-gold/30">
+            {latestComments.map((c) => (
+              <li key={c.id} className={`py-2.5 text-sm ${c.hiddenAt || c.deletedAt ? "opacity-60" : ""}`}>
+                <p className="text-xs text-ink-soft">
+                  <strong className="text-ink">{c.user.name}</strong> · {c.story.title}
+                  {c.chapter ? ` · Chương ${c.chapter.number}` : ""} · {commentTimeFmt.format(c.createdAt)}
+                  {c.hiddenAt ? " · đã ẩn" : c.deletedAt ? " · đã xóa" : ""}
+                </p>
+                <p className="mt-0.5 line-clamp-2 break-words">{c.content}</p>
+              </li>
+            ))}
           </ul>
         )}
       </section>

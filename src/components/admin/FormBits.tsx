@@ -3,14 +3,17 @@
 import { startTransition, useActionState, type FormEvent } from "react";
 import type { FormState } from "@/app/admin/actions";
 
-type Action = (state: FormState, formData: FormData) => Promise<FormState>;
+type Action<S extends FormState> = (state: S, formData: FormData) => Promise<S>;
 
 /**
  * Gửi form tới server action mà KHÔNG xóa trắng form khi lỗi
  * (React 19 mặc định reset form sau mỗi lần gửi bằng <form action>).
  */
-export function useFormAction(action: Action) {
-  const [state, dispatch, pending] = useActionState(action, undefined);
+export function useFormAction<S extends FormState>(action: Action<S>) {
+  const [state, dispatch, pending] = useActionState<S, FormData>(
+    action as (state: Awaited<S>, formData: FormData) => Promise<S>,
+    undefined as Awaited<S>,
+  );
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLElement | null;

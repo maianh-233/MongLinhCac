@@ -21,6 +21,12 @@ export async function POST(request: Request) {
     // Dùng SQL thô để không đổi updatedAt của truyện (trang chủ sắp xếp theo "mới cập nhật")
     prisma.$executeRaw`UPDATE "Story" SET "views" = "views" + 1 WHERE "id" = ${chapter.storyId}`,
     prisma.dailyStat.upsert({ where: { date }, create: { date, views: 1 }, update: { views: { increment: 1 } } }),
+    // Lượt đọc theo ngày của từng truyện, cho bảng xếp hạng
+    prisma.storyDailyStat.upsert({
+      where: { storyId_date: { storyId: chapter.storyId, date } },
+      create: { storyId: chapter.storyId, date, views: 1 },
+      update: { views: { increment: 1 } },
+    }),
   ]);
   return new Response(null, { status: 204 });
 }

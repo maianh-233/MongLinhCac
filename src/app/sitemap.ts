@@ -11,6 +11,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   });
   return [
     { url: `${base}/`, changeFrequency: "daily" },
+    { url: `${base}/bang-xep-hang`, changeFrequency: "daily" },
     { url: `${base}/gioi-thieu`, changeFrequency: "monthly" },
     ...stories.flatMap((s) => [
       { url: `${base}/truyen/${s.slug}`, lastModified: s.updatedAt },
