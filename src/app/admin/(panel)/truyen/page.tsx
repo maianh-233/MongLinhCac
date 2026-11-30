@@ -8,13 +8,33 @@ import { PageHeader } from "@/components/admin/PageHeader";
 import { Seal } from "@/components/Seal";
 import { togglePin } from "@/app/admin/actions";
 import { FEATURED_LIMIT } from "@/lib/settings";
+import { Pagination, parsePage } from "@/components/Pagination";
+
+const PAGE_SIZE = 20;
 
 export default async function AdminStories({ searchParams }: PageProps<"/admin/truyen">) {
-  const q = String((await searchParams).q ?? "").trim();
+  const sp = await searchParams;
+  const q = String(sp.q ?? "").trim();
+  const where = q
+    ? { OR: [{ title: { contains: q, mode: "insensitive" as const } }, { slug: { contains: slugify(q) || q } }] }
+    : undefined;
+  const [total, pinnedCount] = await Promise.all([
+    prisma.story.count({ where }),
+    prisma.story.count({ where: { pinnedAt: { not: null } } }),
+  ]);
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = parsePage(sp.trang, pages);
+  const href = (p: number) => {
+    const u = new URLSearchParams();
+    if (q) u.set("q", q);
+    if (p > 1) u.set("trang", String(p));
+    const s = u.toString();
+    return `/admin/truyen${s ? `?${s}` : ""}`;
+  };
   const stories = await prisma.story.findMany({
-    where: q
-      ? { OR: [{ title: { contains: q, mode: "insensitive" } }, { slug: { contains: slugify(q) || q } }] }
-      : undefined,
+    where,
+    skip: (page - 1) * PAGE_SIZE,
+    take: PAGE_SIZE,
     // truyện đang ghim lên đầu, mới ghim trước
     orderBy: [{ pinnedAt: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }],
     select: {
@@ -31,14 +51,12 @@ export default async function AdminStories({ searchParams }: PageProps<"/admin/t
     },
   });
 
-  const pinnedCount = stories.filter((s) => s.pinnedAt).length;
-
   return (
     <div>
       <PageHeader
         icon={BookOpen}
         title="Truyện"
-        description={`${stories.length} truyện${q ? ` khớp “${q}”` : ""}${pinnedCount ? ` · ${pinnedCount} đang đề cử` : ""}`}
+        description={`${total} truyện${q ? ` khớp “${q}”` : ""}${pinnedCount ? ` · ${pinnedCount} đang đề cử` : ""}`}
         actions={
           <Link href="/admin/truyen/moi" className="btn-son">
             <Plus size={18} /> Thêm truyện
@@ -68,7 +86,7 @@ export default async function AdminStories({ searchParams }: PageProps<"/admin/t
         </div>
       ) : (
         <div className="card overflow-x-auto">
-          <table className="table-admin min-w-[640px]">
+          <table className="table-admin table-stack lg:min-w-[640px]">
             <thead>
               <tr>
                 <th>Truyện</th>
@@ -106,13 +124,13 @@ export default async function AdminStories({ searchParams }: PageProps<"/admin/t
                       </div>
                     </div>
                   </td>
-                  <td>
+                  <td data-label="Tình trạng">
                     <StatusBadge status={s.status} />
                   </td>
-                  <td className="text-right tabular-nums">{s._count.chapters}</td>
-                  <td className="text-right tabular-nums">{s.views.toLocaleString("vi-VN")}</td>
-                  <td className="text-right text-ink-soft">{s.updatedAt.toLocaleDateString("vi-VN")}</td>
-                  <td>
+                  <td data-label="Chương" className="text-right tabular-nums">{s._count.chapters}</td>
+                  <td data-label="Lượt đọc" className="text-right tabular-nums">{s.views.toLocaleString("vi-VN")}</td>
+                  <td data-label="Cập nhật" className="text-right text-ink-soft">{s.updatedAt.toLocaleDateString("vi-VN")}</td>
+                  <td className="stack-actions">
                     <div className="flex justify-end gap-1">
                       <form action={togglePin}>
                         <input type="hidden" name="id" value={s.id} />
@@ -138,6 +156,8 @@ export default async function AdminStories({ searchParams }: PageProps<"/admin/t
           </table>
         </div>
       )}
+
+      <Pagination className="mt-4" page={page} totalPages={pages} href={href} />
     </div>
   );
 }

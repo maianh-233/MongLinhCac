@@ -26,7 +26,7 @@ export default async function LinksPage() {
         </div>
       ) : (
         <div className="card overflow-x-auto">
-          <table className="table-admin min-w-[600px]">
+          <table className="table-admin table-stack lg:min-w-[600px]">
             <thead>
               <tr>
                 <th>Link</th>
@@ -42,13 +42,13 @@ export default async function LinksPage() {
                     <p className="font-semibold">{l.label || "Không có ghi chú"}</p>
                     <p className="truncate text-xs text-ink-soft">{l.url}</p>
                   </td>
-                  <td className="text-right">
+                  <td data-label="Lượt bấm" className="text-right">
                     <span className="inline-flex items-center gap-1.5 tabular-nums">
                       <MousePointerClick size={14} className="text-ink-soft" />
                       {l.clicks.toLocaleString("vi-VN")}
                     </span>
                   </td>
-                  <td>
+                  <td data-label="Trạng thái">
                     <form action={toggleLink}>
                       <input type="hidden" name="id" value={l.id} />
                       <button className="flex items-center gap-2 text-xs font-semibold" title="Bấm để bật/tắt">
@@ -66,7 +66,7 @@ export default async function LinksPage() {
                       </button>
                     </form>
                   </td>
-                  <td>
+                  <td className="stack-actions">
                     <div className="flex justify-end gap-1">
                       <a href={l.url} target="_blank" rel="noopener noreferrer" className="icon-btn" title="Mở link" aria-label="Mở link">
                         <ExternalLink size={16} />

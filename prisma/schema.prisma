@@ -203,24 +203,28 @@ model Rating {
 
 /// Bình luận: chapterId = null là bình luận chung của truyện. Trả lời được 1 cấp.
 model Comment {
-  id        Int       @id @default(autoincrement())
-  storyId   Int
-  story     Story     @relation(fields: [storyId], references: [id], onDelete: Cascade)
-  chapterId Int?
-  chapter   Chapter?  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  userId    Int
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  parentId  Int?
-  parent    Comment?  @relation("Replies", fields: [parentId], references: [id], onDelete: Cascade)
-  replies   Comment[] @relation("Replies")
+  id            Int       @id @default(autoincrement())
+  storyId       Int
+  story         Story     @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  chapterId     Int?
+  chapter       Chapter?  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  userId        Int
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parentId      Int?
+  parent        Comment?  @relation("Replies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies       Comment[] @relation("Replies")
   /// 1–1000 ký tự
-  content   String
+  content       String
   /// Admin ẩn
-  hiddenAt  DateTime?
+  hiddenAt      DateTime?
   /// Người viết tự xóa
-  deletedAt DateTime?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  deletedAt     DateTime?
+  /// Admin xóa mềm vì vi phạm tiêu chuẩn (nội dung vẫn giữ trong DB để khôi phục được)
+  removedAt     DateTime?
+  /// Lý do xóa (mã trong COMMENT_REMOVE_REASONS, src/lib/comments.ts)
+  removedReason String    @default("")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   @@index([storyId, chapterId, parentId, createdAt])
   @@index([parentId])

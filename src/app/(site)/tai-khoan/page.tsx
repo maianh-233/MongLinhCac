@@ -8,6 +8,7 @@ import { chapterPath } from "@/lib/text";
 import { logout, logoutEverywhere } from "@/app/reader-actions";
 import { ChangePasswordForm, ProfileForm } from "@/components/auth/AuthForms";
 import { Pagination, parsePage } from "@/components/Pagination";
+import { visibleComment } from "@/lib/comments";
 
 export const metadata: Metadata = { title: "Tài khoản", robots: { index: false } };
 
@@ -21,7 +22,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/tai-khoa
   const sp = await searchParams;
   const justReset = sp["doi-mat-khau"] === "1";
 
-  const myComments = { userId: user.id, deletedAt: null, hiddenAt: null };
+  const myComments = { userId: user.id, ...visibleComment };
   const [info, ratingTotal, commentTotal] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { createdAt: true } }),
     prisma.rating.count({ where: { userId: user.id } }),

@@ -51,7 +51,7 @@ export async function postComment(input: z.input<typeof PostInput>): Promise<Pos
   if (parentId) {
     const parent = await prisma.comment.findUnique({
       where: { id: parentId },
-      select: { storyId: true, chapterId: true, parentId: true, hiddenAt: true, deletedAt: true },
+      select: { storyId: true, chapterId: true, parentId: true, hiddenAt: true, deletedAt: true, removedAt: true },
     });
     if (
       !parent ||
@@ -59,7 +59,8 @@ export async function postComment(input: z.input<typeof PostInput>): Promise<Pos
       parent.chapterId !== chapterId ||
       parent.parentId !== null ||
       parent.hiddenAt ||
-      parent.deletedAt
+      parent.deletedAt ||
+      parent.removedAt
     ) {
       return { ok: false, error: "Bình luận bạn trả lời không còn nữa." };
     }
@@ -97,7 +98,7 @@ export async function deleteComment(id: number): Promise<{ ok: true } | Fail> {
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Đăng nhập để xóa bình luận.", needLogin: true };
   const { count } = await prisma.comment.updateMany({
-    where: { id, userId: user.id, deletedAt: null },
+    where: { id, userId: user.id, deletedAt: null, removedAt: null },
     data: { deletedAt: new Date() },
   });
   return count ? { ok: true } : { ok: false, error: "Không xóa được bình luận này." };

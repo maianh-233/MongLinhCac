@@ -275,6 +275,50 @@ body {
 .table-admin tbody tr:hover {
   background: rgb(234 219 189 / 0.3);
 }
+/* Màn hẹp (điện thoại, máy tính bảng có thanh menu bên trái): bảng admin thêm class table-stack thì mỗi dòng thành một thẻ, khỏi phải vuốt ngang.
+   Ô có data-label hiện "nhãn ........ giá trị"; ô không nhãn (tên, ảnh) chiếm cả dòng;
+   ô .stack-actions (các nút) nằm cuối thẻ, canh phải. */
+@media (max-width: 1023.98px) {
+  .table-stack thead {
+    display: none;
+  }
+  .table-stack,
+  .table-stack tbody,
+  .table-stack tr,
+  .table-stack td {
+    display: block;
+    width: 100%;
+  }
+  .table-stack tbody tr {
+    padding: 0.85rem 1rem;
+    border-top: 1px solid rgb(201 161 74 / 0.22);
+  }
+  .table-stack tbody tr:first-child {
+    border-top: 0;
+  }
+  .table-stack tbody td {
+    padding: 0.2rem 0;
+    border-top: 0;
+    max-width: none;
+  }
+  .table-stack tbody td[data-label] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    text-align: right;
+  }
+  .table-stack tbody td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-size: 0.75rem;
+    color: var(--color-ink-soft);
+    text-align: left;
+  }
+  .table-stack tbody td.stack-actions {
+    padding-top: 0.5rem;
+  }
+}
 .icon-btn {
   display: inline-grid;
   place-items: center;

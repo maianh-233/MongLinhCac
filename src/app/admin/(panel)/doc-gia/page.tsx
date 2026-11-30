@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Pagination, parsePage } from "@/components/Pagination";
 import { Lock, LockOpen, Search, Users } from "lucide-react";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -19,7 +20,7 @@ export default async function AdminReaders({ searchParams }: PageProps<"/admin/d
   const sp = await searchParams;
   const q = String(sp.q ?? "").trim();
   const loc = String(sp.loc ?? "");
-  const page = Math.max(1, Number(sp.trang) || 1);
+  const page = parsePage(sp.trang);
 
   const where: Prisma.UserWhereInput = {
     ...(q && {
@@ -99,7 +100,7 @@ export default async function AdminReaders({ searchParams }: PageProps<"/admin/d
         </div>
       ) : (
         <div className="card overflow-x-auto">
-          <table className="table-admin min-w-[720px]">
+          <table className="table-admin table-stack lg:min-w-[680px]">
             <thead>
               <tr>
                 <th>Độc giả</th>
@@ -117,7 +118,7 @@ export default async function AdminReaders({ searchParams }: PageProps<"/admin/d
                     <p className="font-semibold text-ink">{u.name}</p>
                     <p className="text-xs text-ink-soft">{u.email}</p>
                   </td>
-                  <td>
+                  <td data-label="Trạng thái">
                     {u.lockedAt ? (
                       <span className="rounded-sm bg-son px-2 py-0.5 text-xs font-semibold text-gold-light">Đã khóa</span>
                     ) : u.emailVerifiedAt ? (
@@ -126,10 +127,10 @@ export default async function AdminReaders({ searchParams }: PageProps<"/admin/d
                       <span className="rounded-sm bg-gold/20 px-2 py-0.5 text-xs font-semibold text-gold-dark">Chưa xác minh</span>
                     )}
                   </td>
-                  <td className="text-right tabular-nums">{u._count.comments}</td>
-                  <td className="text-right tabular-nums">{u._count.ratings}</td>
-                  <td className="text-right text-ink-soft">{dateFmt.format(u.createdAt)}</td>
-                  <td>
+                  <td data-label="Bình luận" className="text-right tabular-nums">{u._count.comments}</td>
+                  <td data-label="Chấm sao" className="text-right tabular-nums">{u._count.ratings}</td>
+                  <td data-label="Ngày tạo" className="text-right text-ink-soft">{dateFmt.format(u.createdAt)}</td>
+                  <td className="stack-actions">
                     <form action={toggleUserLock} className="flex justify-end">
                       <input type="hidden" name="id" value={u.id} />
                       <button
@@ -155,23 +156,7 @@ export default async function AdminReaders({ searchParams }: PageProps<"/admin/d
         </div>
       )}
 
-      {pages > 1 && (
-        <nav className="mt-4 flex items-center justify-center gap-2 text-sm" aria-label="Phân trang">
-          {page > 1 && (
-            <Link href={href({ trang: page - 1 })} className="btn-ghost !py-1">
-              ‹ Trước
-            </Link>
-          )}
-          <span className="text-ink-soft">
-            Trang {page}/{pages}
-          </span>
-          {page < pages && (
-            <Link href={href({ trang: page + 1 })} className="btn-ghost !py-1">
-              Sau ›
-            </Link>
-          )}
-        </nav>
-      )}
+      <Pagination className="mt-4" page={page} totalPages={pages} href={(p) => href({ trang: p })} />
     </div>
   );
 }

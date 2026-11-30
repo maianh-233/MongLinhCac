@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Pagination, parsePage } from "@/components/Pagination";
 import { Check, Flag, PenLine, RotateCcw, Users } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { chapterPath } from "@/lib/text";
@@ -18,7 +19,7 @@ const timeFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh",
 export default async function AdminReports({ searchParams }: PageProps<"/admin/bao-loi">) {
   const sp = await searchParams;
   const tab = TABS.find((t) => t.id === sp.tab) ?? TABS[0];
-  const page = Math.max(1, Number(sp.trang) || 1);
+  const page = parsePage(sp.trang);
   const where = { status: tab.status };
 
   const [total, openTotal, reports] = await Promise.all([
@@ -147,23 +148,7 @@ export default async function AdminReports({ searchParams }: PageProps<"/admin/b
         </ul>
       )}
 
-      {pages > 1 && (
-        <nav className="mt-4 flex items-center justify-center gap-2 text-sm" aria-label="Phân trang">
-          {page > 1 && (
-            <Link href={href({ trang: page - 1 })} className="btn-ghost !py-1">
-              ‹ Trước
-            </Link>
-          )}
-          <span className="text-ink-soft">
-            Trang {page}/{pages}
-          </span>
-          {page < pages && (
-            <Link href={href({ trang: page + 1 })} className="btn-ghost !py-1">
-              Sau ›
-            </Link>
-          )}
-        </nav>
-      )}
+      <Pagination className="mt-4" page={page} totalPages={pages} href={(p) => href({ trang: p })} />
     </div>
   );
 }

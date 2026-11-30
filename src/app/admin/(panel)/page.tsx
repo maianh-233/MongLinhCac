@@ -48,6 +48,7 @@ export default async function Dashboard() {
         createdAt: true,
         hiddenAt: true,
         deletedAt: true,
+        removedAt: true,
         user: { select: { name: true } },
         story: { select: { title: true } },
         chapter: { select: { number: true } },
@@ -264,11 +265,11 @@ export default async function Dashboard() {
         ) : (
           <ul className="divide-y divide-gold/30">
             {latestComments.map((c) => (
-              <li key={c.id} className={`py-2.5 text-sm ${c.hiddenAt || c.deletedAt ? "opacity-60" : ""}`}>
+              <li key={c.id} className={`py-2.5 text-sm ${c.hiddenAt || c.deletedAt || c.removedAt ? "opacity-60" : ""}`}>
                 <p className="text-xs text-ink-soft">
                   <strong className="text-ink">{c.user.name}</strong> · {c.story.title}
                   {c.chapter ? ` · Chương ${c.chapter.number}` : ""} · {commentTimeFmt.format(c.createdAt)}
-                  {c.hiddenAt ? " · đã ẩn" : c.deletedAt ? " · đã xóa" : ""}
+                  {c.removedAt ? " · admin đã xóa" : c.hiddenAt ? " · đã ẩn" : c.deletedAt ? " · người viết đã xóa" : ""}
                 </p>
                 <p className="mt-0.5 line-clamp-2 break-words">{c.content}</p>
               </li>

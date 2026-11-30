@@ -1,17 +1,20 @@
 import Link from "next/link";
-import { Eye, EyeOff, Lock, LockOpen, MessageSquare, Search, X } from "lucide-react";
+import { MessageSquare, Search, X } from "lucide-react";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { chapterPath } from "@/lib/text";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { Seal } from "@/components/Seal";
-import { toggleCommentHidden, toggleUserLock } from "@/app/admin/actions";
+import { CommentModeration, type ModerationComment } from "@/components/admin/CommentModeration";
+import { Pagination, parsePage } from "@/components/Pagination";
+import { isRemoveReason } from "@/lib/comment-reasons";
 
 const PAGE_SIZE = 30;
 const FILTERS = [
   { id: "", label: "Tất cả" },
   { id: "hien", label: "Đang hiện" },
   { id: "an", label: "Đã ẩn" },
+  { id: "xoa", label: "Đã xóa" },
 ] as const;
 
 const timeFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
@@ -26,7 +29,7 @@ export default async function AdminComments({ searchParams }: PageProps<"/admin/
     q: String(sp.q ?? "").trim(),
     loc: String(sp.loc ?? ""),
   };
-  const page = Math.max(1, Number(sp.trang) || 1);
+  const page = parsePage(sp.trang);
 
   const where: Prisma.CommentWhereInput = {
     ...(cur.truyen && { storyId: cur.truyen }),
@@ -34,8 +37,9 @@ export default async function AdminComments({ searchParams }: PageProps<"/admin/
     ...(cur.q && {
       user: { OR: [{ name: { contains: cur.q, mode: "insensitive" } }, { email: { contains: cur.q.toLowerCase() } }] },
     }),
-    ...(cur.loc === "hien" && { hiddenAt: null, deletedAt: null }),
-    ...(cur.loc === "an" && { hiddenAt: { not: null } }),
+    ...(cur.loc === "hien" && { hiddenAt: null, deletedAt: null, removedAt: null }),
+    ...(cur.loc === "an" && { hiddenAt: { not: null }, removedAt: null }),
+    ...(cur.loc === "xoa" && { removedAt: { not: null } }),
   };
 
   const [total, comments, stories, filterUser] = await Promise.all([
@@ -51,6 +55,8 @@ export default async function AdminComments({ searchParams }: PageProps<"/admin/
         createdAt: true,
         hiddenAt: true,
         deletedAt: true,
+        removedAt: true,
+        removedReason: true,
         parentId: true,
         story: { select: { id: true, title: true, slug: true } },
         chapter: { select: { number: true } },
@@ -76,6 +82,22 @@ export default async function AdminComments({ searchParams }: PageProps<"/admin/
   };
   const filtered = !!(cur.truyen || cur.nguoi || cur.q || cur.loc);
 
+  const items: ModerationComment[] = comments.map((c) => ({
+    id: c.id,
+    content: c.content,
+    time: timeFmt.format(c.createdAt),
+    isReply: c.parentId !== null,
+    hidden: !!c.hiddenAt,
+    deletedByUser: !!c.deletedAt,
+    removedReason: c.removedAt ? (isRemoveReason(c.removedReason) ? c.removedReason : "other") : null,
+    storyTitle: c.story.title,
+    place: c.chapter ? `Chương ${c.chapter.number}` : "Trang truyện",
+    url: `${c.chapter ? chapterPath(c.story.slug, c.chapter.number) : `/truyen/${c.story.slug}`}#binh-luan`,
+    storyFilterHref: href({ truyen: c.story.id }),
+    userFilterHref: href({ nguoi: c.user.id }),
+    user: { id: c.user.id, name: c.user.name, email: c.user.email, locked: !!c.user.lockedAt },
+  }));
+
   return (
     <div>
       <PageHeader icon={MessageSquare} title="Bình luận" description={`${total.toLocaleString("vi-VN")} bình luận${filtered ? " khớp bộ lọc" : ""}`} />
@@ -98,13 +120,13 @@ export default async function AdminComments({ searchParams }: PageProps<"/admin/
           {cur.loc && <input type="hidden" name="loc" value={cur.loc} />}
           <button className="btn-ghost">Lọc</button>
         </form>
-        <nav className="flex gap-1 text-sm" aria-label="Lọc trạng thái">
+        <nav className="flex flex-wrap gap-1 text-sm" aria-label="Lọc trạng thái">
           {FILTERS.map((f) => (
             <Link
               key={f.id}
               href={href({ loc: f.id })}
               aria-current={cur.loc === f.id ? "page" : undefined}
-              className={`rounded-sm border px-3 py-1.5 ${cur.loc === f.id ? "border-son bg-son text-gold-light" : "border-gold/50 hover:border-son"}`}
+              className={`rounded-sm border px-3 py-2 ${cur.loc === f.id ? "border-son bg-son text-gold-light" : "border-gold/50 hover:border-son"}`}
             >
               {f.label}
             </Link>
@@ -127,97 +149,10 @@ export default async function AdminComments({ searchParams }: PageProps<"/admin/
           <p>{filtered ? "Không có bình luận nào khớp." : "Chưa có bình luận nào."}</p>
         </div>
       ) : (
-        <ul className="space-y-3">
-          {comments.map((c) => {
-            const place = c.chapter ? `Chương ${c.chapter.number}` : "Trang truyện";
-            const url = `${c.chapter ? chapterPath(c.story.slug, c.chapter.number) : `/truyen/${c.story.slug}`}#binh-luan`;
-            return (
-              <li key={c.id} className={`card p-4 ${c.hiddenAt || c.deletedAt ? "opacity-70" : ""}`}>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 text-sm">
-                    <Link href={href({ nguoi: c.user.id })} className="font-semibold text-ink hover:text-son">
-                      {c.user.name}
-                    </Link>
-                    <span className="text-ink-soft"> · {c.user.email}</span>
-                    {c.user.lockedAt && (
-                      <span className="ml-2 rounded-sm bg-son px-1.5 py-0.5 text-[11px] font-semibold text-gold-light">Đã khóa</span>
-                    )}
-                    <p className="text-xs text-ink-soft">
-                      {timeFmt.format(c.createdAt)} ·{" "}
-                      <Link href={href({ truyen: c.story.id })} className="hover:text-son">
-                        {c.story.title}
-                      </Link>{" "}
-                      ·{" "}
-                      <a href={url} target="_blank" rel="noreferrer" className="hover:text-son">
-                        {place} ↗
-                      </a>
-                      {c.parentId && " · câu trả lời"}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {c.hiddenAt && <span className="rounded-sm bg-son/15 px-2 py-0.5 text-xs font-semibold text-son">Đã ẩn</span>}
-                    {c.deletedAt && (
-                      <span className="rounded-sm bg-ink-soft/15 px-2 py-0.5 text-xs font-semibold text-ink-soft">Người viết đã xóa</span>
-                    )}
-                  </div>
-                </div>
-                <p className="mt-2 whitespace-pre-line break-words font-serif text-[15px] leading-relaxed">{c.content}</p>
-                <div className="mt-3 flex flex-wrap justify-end gap-2">
-                  <form action={toggleCommentHidden}>
-                    <input type="hidden" name="id" value={c.id} />
-                    <button className="btn-ghost !px-2.5 !py-1 text-xs">
-                      {c.hiddenAt ? (
-                        <>
-                          <Eye size={14} /> Hiện lại
-                        </>
-                      ) : (
-                        <>
-                          <EyeOff size={14} /> Ẩn
-                        </>
-                      )}
-                    </button>
-                  </form>
-                  <form action={toggleUserLock}>
-                    <input type="hidden" name="id" value={c.user.id} />
-                    <button
-                      className={`btn-ghost !px-2.5 !py-1 text-xs ${c.user.lockedAt ? "" : "!text-son"}`}
-                      title={c.user.lockedAt ? "Mở khóa người viết" : "Khóa người viết: không bình luận, chấm sao được và bị đăng xuất"}
-                    >
-                      {c.user.lockedAt ? (
-                        <>
-                          <LockOpen size={14} /> Mở khóa người viết
-                        </>
-                      ) : (
-                        <>
-                          <Lock size={14} /> Khóa người viết
-                        </>
-                      )}
-                    </button>
-                  </form>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <CommentModeration comments={items} />
       )}
 
-      {pages > 1 && (
-        <nav className="mt-4 flex items-center justify-center gap-2 text-sm" aria-label="Phân trang">
-          {page > 1 && (
-            <Link href={href({ trang: page - 1 })} className="btn-ghost !py-1">
-              ‹ Trước
-            </Link>
-          )}
-          <span className="text-ink-soft">
-            Trang {page}/{pages}
-          </span>
-          {page < pages && (
-            <Link href={href({ trang: page + 1 })} className="btn-ghost !py-1">
-              Sau ›
-            </Link>
-          )}
-        </nav>
-      )}
+      <Pagination className="mt-4" page={page} totalPages={pages} href={(p) => href({ trang: p })} />
     </div>
   );
 }

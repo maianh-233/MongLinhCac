@@ -141,7 +141,11 @@ function CommentBody(props: {
 }) {
   const { c, now, small } = props;
   if (c.content === null) {
-    return <p className="text-sm italic text-ink-soft">Bình luận đã bị xóa</p>;
+    return (
+      <p className="text-sm italic text-ink-soft">
+        {"removed" in c && c.removed ? "Bình luận đã bị gỡ do vi phạm tiêu chuẩn cộng đồng" : "Bình luận đã bị xóa"}
+      </p>
+    );
   }
   return (
     <article>

@@ -13,6 +13,7 @@ import { fromVnInput, nextOccurrence } from "@/lib/schedule";
 import { getFestival } from "@/lib/festivals";
 import { clientIp } from "@/lib/client-ip";
 import { clearAttempts, countAttempts, recordAttempt } from "@/lib/rate-limit";
+import { COMMENT_REMOVE_REASONS, type CommentRemoveReason } from "@/lib/comment-reasons";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -388,6 +389,39 @@ export async function toggleCommentHidden(formData: FormData) {
   if (!c) return;
   await prisma.comment.update({ where: { id: id.data }, data: { hiddenAt: c.hiddenAt ? null : new Date() } });
   revalidatePath("/admin", "layout");
+}
+
+const RemoveSchema = z.object({
+  ids: z.array(z.coerce.number().int().positive()).min(1, "Chưa chọn bình luận nào").max(100, "Mỗi lần xóa tối đa 100 bình luận"),
+  reason: z.enum(Object.keys(COMMENT_REMOVE_REASONS) as [CommentRemoveReason, ...CommentRemoveReason[]], {
+    error: "Chọn lý do vi phạm",
+  }),
+});
+
+/**
+ * Xóa mềm bình luận vi phạm tiêu chuẩn (một hoặc nhiều cái cùng lúc).
+ * Độc giả không thấy nữa; còn câu trả lời thì chỉ hiện dòng "đã bị gỡ do vi phạm".
+ * Nội dung vẫn giữ trong DB, khôi phục được bằng restoreComment.
+ */
+export async function removeComments(_: FormState, formData: FormData): Promise<FormState> {
+  await requireAdmin();
+  const parsed = RemoveSchema.safeParse({ ids: formData.getAll("ids"), reason: formData.get("reason") });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { count } = await prisma.comment.updateMany({
+    where: { id: { in: parsed.data.ids }, removedAt: null },
+    data: { removedAt: new Date(), removedReason: parsed.data.reason },
+  });
+  revalidatePath("/", "layout");
+  return count ? { ok: `Đã xóa ${count} bình luận.` } : { error: "Các bình luận này đã bị xóa trước đó." };
+}
+
+/** Khôi phục bình luận admin đã xóa nhầm. */
+export async function restoreComment(formData: FormData) {
+  await requireAdmin();
+  const id = z.coerce.number().int().positive().safeParse(formData.get("id"));
+  if (!id.success) return;
+  await prisma.comment.updateMany({ where: { id: id.data }, data: { removedAt: null, removedReason: "" } });
+  revalidatePath("/", "layout");
 }
 
 export async function saveBannedWords(_: FormState, formData: FormData): Promise<FormState> {

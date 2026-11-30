@@ -18,14 +18,20 @@ export type CommentReply = {
 };
 
 export type CommentItem = Omit<CommentReply, "content"> & {
-  /** null = người viết đã xóa nhưng vẫn còn câu trả lời */
+  /** null = người viết đã xóa (hoặc admin đã gỡ) nhưng vẫn còn câu trả lời */
   content: string | null;
+  /** true = admin gỡ vì vi phạm (chỉ có nghĩa khi content = null) */
+  removed?: boolean;
   replies: CommentReply[];
 };
 
 export type CommentPage = { items: CommentItem[]; nextCursor: number | null };
 
-const visibleReply = { hiddenAt: null, deletedAt: null } as const;
+export { COMMENT_REMOVE_REASONS, type CommentRemoveReason } from "./comment-reasons";
+
+/** Bình luận độc giả còn thấy được: không bị ẩn, không bị người viết xóa, không bị admin gỡ */
+export const visibleComment = { hiddenAt: null, deletedAt: null, removedAt: null } as const;
+const visibleReply = visibleComment;
 
 /**
  * Một trang bình luận gốc (mới nhất lên đầu) kèm câu trả lời (cũ nhất lên đầu).
@@ -44,7 +50,8 @@ export async function getCommentPage(
       chapterId,
       parentId: null,
       hiddenAt: null,
-      OR: [{ deletedAt: null }, { replies: { some: visibleReply } }],
+      // đã xóa / đã gỡ thì chỉ còn giữ chỗ khi còn câu trả lời
+      OR: [{ deletedAt: null, removedAt: null }, { replies: { some: visibleReply } }],
       ...(cursor && { id: { lt: cursor } }),
     },
     orderBy: { id: "desc" },
@@ -54,6 +61,7 @@ export async function getCommentPage(
       content: true,
       createdAt: true,
       deletedAt: true,
+      removedAt: true,
       userId: true,
       user: { select: { name: true } },
       replies: {
@@ -67,14 +75,18 @@ export async function getCommentPage(
   const hasMore = rows.length > COMMENTS_PER_PAGE;
   const page = hasMore ? rows.slice(0, COMMENTS_PER_PAGE) : rows;
   return {
-    items: page.map((c) => ({
-      id: c.id,
-      name: c.deletedAt ? "" : c.user.name,
-      createdAt: c.createdAt.toISOString(),
-      content: c.deletedAt ? null : c.content,
-      mine: !c.deletedAt && c.userId === viewerId,
-      replies: c.replies.map((r) => toReply(r, viewerId)),
-    })),
+    items: page.map((c) => {
+      const gone = !!(c.deletedAt || c.removedAt);
+      return {
+        id: c.id,
+        name: gone ? "" : c.user.name,
+        createdAt: c.createdAt.toISOString(),
+        content: gone ? null : c.content,
+        removed: !!c.removedAt,
+        mine: !gone && c.userId === viewerId,
+        replies: c.replies.map((r) => toReply(r, viewerId)),
+      };
+    }),
     nextCursor: hasMore ? page[page.length - 1].id : null,
   };
 }
@@ -88,7 +100,7 @@ export function toReply(
 
 /** Số bình luận đang hiện của cả truyện (gồm cả các chương). */
 export function countStoryComments(storyId: number) {
-  return prisma.comment.count({ where: { storyId, hiddenAt: null, deletedAt: null } });
+  return prisma.comment.count({ where: { storyId, ...visibleComment } });
 }
 
 // ───────────────────────── Kiểm tra nội dung ─────────────────────────

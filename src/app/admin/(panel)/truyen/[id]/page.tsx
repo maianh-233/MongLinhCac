@@ -8,17 +8,27 @@ import { ConfirmButton } from "@/components/admin/FormBits";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { deleteStory, togglePin } from "@/app/admin/actions";
+import { Pagination, parsePage } from "@/components/Pagination";
 
-export default async function EditStoryPage({ params }: PageProps<"/admin/truyen/[id]">) {
+const CHAPTERS_PER_PAGE = 50;
+
+export default async function EditStoryPage({ params, searchParams }: PageProps<"/admin/truyen/[id]">) {
   const id = Number((await params).id);
   if (!Number.isInteger(id)) notFound();
-  const story = await prisma.story.findUnique({
-    where: { id },
-    include: {
-      chapters: { orderBy: { number: "asc" }, select: { id: true, number: true, title: true, views: true } },
-    },
-  });
+  const [story, chapterCount] = await Promise.all([
+    prisma.story.findUnique({ where: { id } }),
+    prisma.chapter.count({ where: { storyId: id } }),
+  ]);
   if (!story) notFound();
+  const pages = Math.max(1, Math.ceil(chapterCount / CHAPTERS_PER_PAGE));
+  const page = parsePage((await searchParams).trang, pages);
+  const chapters = await prisma.chapter.findMany({
+    where: { storyId: id },
+    orderBy: { number: "asc" },
+    skip: (page - 1) * CHAPTERS_PER_PAGE,
+    take: CHAPTERS_PER_PAGE,
+    select: { id: true, number: true, title: true, views: true },
+  });
 
   return (
     <div className="space-y-6">
@@ -30,7 +40,7 @@ export default async function EditStoryPage({ params }: PageProps<"/admin/truyen
         title={story.title}
         description={
           <span className="flex items-center gap-2">
-            <StatusBadge status={story.status} /> {story.chapters.length} chương · {story.views.toLocaleString("vi-VN")} lượt đọc
+            <StatusBadge status={story.status} /> {chapterCount} chương · {story.views.toLocaleString("vi-VN")} lượt đọc
           </span>
         }
         actions={
@@ -71,10 +81,15 @@ export default async function EditStoryPage({ params }: PageProps<"/admin/truyen
         </div>
 
         <section>
-          <h2 className="mb-3 flex items-center gap-2 font-serif text-lg font-bold text-son-dark">
+          <h2 id="chuong" className="mb-3 flex scroll-mt-6 items-center gap-2 font-serif text-lg font-bold text-son-dark">
             <FileText size={17} /> Danh sách chương
+            {pages > 1 && (
+              <span className="text-sm font-normal text-ink-soft">
+                ({(page - 1) * CHAPTERS_PER_PAGE + 1}–{Math.min(page * CHAPTERS_PER_PAGE, chapterCount)} / {chapterCount})
+              </span>
+            )}
           </h2>
-          {story.chapters.length === 0 ? (
+          {chapterCount === 0 ? (
             <div className="card flex flex-col items-center gap-3 p-8 text-center text-ink-soft">
               <FileText size={32} className="text-gold-dark" />
               <p>Chưa có chương nào.</p>
@@ -93,7 +108,7 @@ export default async function EditStoryPage({ params }: PageProps<"/admin/truyen
                   </tr>
                 </thead>
                 <tbody>
-                  {story.chapters.map((c) => (
+                  {chapters.map((c) => (
                     <tr key={c.id}>
                       <td>
                         <Link href={`/admin/truyen/${story.id}/chuong/${c.id}`} className="hover:text-son">
@@ -121,6 +136,13 @@ export default async function EditStoryPage({ params }: PageProps<"/admin/truyen
               </table>
             </div>
           )}
+          <Pagination
+            className="mt-4"
+            label="Trang danh sách chương"
+            page={page}
+            totalPages={pages}
+            href={(p) => `/admin/truyen/${story.id}${p > 1 ? `?trang=${p}` : ""}#chuong`}
+          />
         </section>
       </div>
 
@@ -133,7 +155,7 @@ export default async function EditStoryPage({ params }: PageProps<"/admin/truyen
         </div>
         <form action={deleteStory}>
           <input type="hidden" name="id" value={story.id} />
-          <ConfirmButton message={`Xóa truyện "${story.title}" và toàn bộ ${story.chapters.length} chương?`}>
+          <ConfirmButton message={`Xóa truyện "${story.title}" và toàn bộ ${chapterCount} chương?`}>
             <Trash2 size={16} /> Xóa truyện này
           </ConfirmButton>
         </form>
